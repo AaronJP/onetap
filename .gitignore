@@ -1,0 +1,14 @@
+# 本地备份与个人配置快照（可能包含个人脚本路径，不随仓库发布）
+backups/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 本地导出的功能块文件（导出默认在 ~/OneTap备份，不在仓库内）；
+# blocks/ 下要发布的功能块必须保留，不能被忽略
+*.onetap.json
+!blocks/**/*.onetap.json
+
+# 临时文件
+*.tmp

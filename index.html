@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OneTap 功能块市场</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif;color:#1f2937;background:#f6f8fb}
+.wrap{max-width:1040px;margin:0 auto;padding:40px 20px 80px}
+header{margin-bottom:28px}
+h1{font-size:28px;margin:0 0 6px;letter-spacing:-.02em}
+.lead{color:#5b6675;margin:0 0 18px}
+.install{background:#fff;border:1px solid #e5eaf1;border-radius:12px;padding:16px 20px;margin-bottom:12px}
+.install h3{margin:0 0 8px;font-size:15px}
+.install code{background:#eef2f7;padding:2px 6px;border-radius:5px;font-size:13px}
+.steps{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.step{flex:1 1 220px;background:#eef4ff;border:1px solid #d7e4fb;border-radius:10px;padding:10px 14px;font-size:13px;color:#274b7a}
+.step b{display:block;color:#15539c;margin-bottom:2px}
+.cat{font-size:17px;margin:34px 0 14px;display:flex;align-items:baseline;gap:10px}
+.cat span{font-size:12px;font-weight:400;color:#7a8796}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.card{background:#fff;border:1px solid #e5eaf1;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.top{display:flex;align-items:center;gap:12px}
+.ico{width:42px;height:42px;border-radius:10px;background:#eef2f7;display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
+.nm{font-size:15px;font-weight:600}
+.tp{font-size:12px;color:#8492a3}
+.hint{font-size:13px;color:#4b5563;min-height:40px}
+.meta{font-size:12px;color:#7a8796}
+.files{font-size:11px;color:#94a3b8;word-break:break-all}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:8px;border-top:1px solid #f0f3f7}
+.badge{font-size:11px;padding:3px 8px;border-radius:99px}
+.badge.pure{background:#e6f6ef;color:#0f7a56}
+.badge.script{background:#fff2e2;color:#a65a00}
+.dl{font-size:12px;font-weight:600;color:#fff;background:#2563eb;text-decoration:none;padding:6px 12px;border-radius:8px;white-space:nowrap}
+.dl:hover{background:#1d4ed8}
+footer{margin-top:44px;font-size:12px;color:#94a3b8;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>OneTap 功能块市场</h1>
+<p class="lead">OneTap 面板本身是纯容器，安装时不带任何功能块。在这里按需下载功能块，拖入面板或点「＋ → 导入功能块」即可使用。</p>
+<div class="install">
+<h3>先安装面板核心（只装容器，不含功能块）</h3>
+<code>bash core/install.sh</code>　或　<code>bash core/install.sh --autostart</code>（开机自启）
+<div class="steps">
+<div class="step"><b>1 · 下载</b>点下方任意功能块的「下载 .onetap.json」</div>
+<div class="step"><b>2 · 导入</b>把文件直接拖到 OneTap 面板，或点标题栏「＋ → 导入功能块」</div>
+<div class="step"><b>3 · 使用</b>确认预览即可；带脚本的块会自动把脚本装到 ~/.local/bin，无需命令行</div>
+</div>
+</div>
+</header>
+<h2 class="cat">截图与输入<span>纯原生按键序列，下载即用</span></h2><div class="grid"><div class="card">
+  <div class="top"><div class="ico">📷</div>
+    <div><div class="nm">截图</div><div class="tp">按键序列</div></div></div>
+  <div class="hint">延时 2 秒区域截图</div>
+  <div class="meta">右键扩展动作 4 项</div>
+  
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/screenshot/截图.onetap.json" download>下载 .onetap.json</a></div>
+</div></div><h2 class="cat">网址搜索<span>选中词一步搜索，下载即用</span></h2><div class="grid"><div class="card">
+  <div class="top"><div class="ico">🔎</div>
+    <div><div class="nm">Bing搜</div><div class="tp">打开网址</div></div></div>
+  <div class="hint">选中词一步搜索（默认追加到网址末尾）</div>
+  <div class="meta">右键扩展动作 3 项</div>
+  
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/search/Bing搜.onetap.json" download>下载 .onetap.json</a></div>
+</div></div><h2 class="cat">系统启动<span>打开目录，下载即用</span></h2><div class="grid"><div class="card">
+  <div class="top"><div class="ico">📁</div>
+    <div><div class="nm">文件管理器</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">打开主目录</div>
+  <div class="meta">右键扩展动作 3 项</div>
+  
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/file-manager/文件管理器.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">&gt;_</div>
+    <div><div class="nm">打开终端</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">启动默认终端</div>
+  
+  
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/terminal/打开终端.onetap.json" download>下载 .onetap.json</a></div>
+</div></div><h2 class="cat">标题快捷输入<span>纯原生按键序列，下载即用</span></h2><div class="grid"><div class="card">
+  <div class="top"><div class="ico">H2</div>
+    <div><div class="nm">中标题</div><div class="tp">按键序列</div></div></div>
+  <div class="hint">行首插入二级标题</div>
+  
+  
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/markdown-heading/中标题.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">H1</div>
+    <div><div class="nm">大标题</div><div class="tp">按键序列</div></div></div>
+  <div class="hint">行首插入一级标题</div>
+  
+  
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/markdown-heading/大标题.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">H3</div>
+    <div><div class="nm">小标题</div><div class="tp">按键序列</div></div></div>
+  <div class="hint">行首插入三级标题</div>
+  
+  
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/markdown-heading/小标题.onetap.json" download>下载 .onetap.json</a></div>
+</div></div><h2 class="cat">Wolai 块操作<span>内嵌后端脚本，拖入自动安装</span></h2><div class="grid"><div class="card">
+  <div class="top"><div class="ico">⋮</div>
+    <div><div class="nm">块分拆</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">Wolai 软换行拆成多个块</div>
+  
+  <div class="files">随附：block_ops.py</div>
+  <div class="foot"><span class="badge script">含 1 个脚本 · 自动安装</span><a class="dl" href="blocks/block-merge/块分拆.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">≡</div>
+    <div><div class="nm">块合并</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">Wolai 硬回车转软回车（合成一个块）</div>
+  
+  <div class="files">随附：block_ops.py</div>
+  <div class="foot"><span class="badge script">含 1 个脚本 · 自动安装</span><a class="dl" href="blocks/block-merge/块合并.onetap.json" download>下载 .onetap.json</a></div>
+</div></div><h2 class="cat">文本整理<span>内嵌后端脚本，拖入自动安装</span></h2><div class="grid"><div class="card">
+  <div class="top"><div class="ico">✦</div>
+    <div><div class="nm">自动整理开关</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">拖选松开即合并/再点停止</div>
+  
+  <div class="files">随附：auto_merge_selection.py</div>
+  <div class="foot"><span class="badge script">含 1 个脚本 · 自动安装</span><a class="dl" href="blocks/auto-merge/自动整理开关.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">⏎</div>
+    <div><div class="nm">删换行留空格</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">删换行改空格（英文 PDF 适用）</div>
+  
+  <div class="files">随附：clean_selection.py</div>
+  <div class="foot"><span class="badge script">含 1 个脚本 · 自动安装</span><a class="dl" href="blocks/clean-text/删换行留空格.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">⌫</div>
+    <div><div class="nm">删空格换行</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">删选中文本多余空格和换行</div>
+  
+  <div class="files">随附：clean_selection.py</div>
+  <div class="foot"><span class="badge script">含 1 个脚本 · 自动安装</span><a class="dl" href="blocks/clean-text/删空格换行.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">⇄</div>
+    <div><div class="nm">智能换行合并</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">中英混排补空格、还原段落</div>
+  
+  <div class="files">随附：clean_selection.py</div>
+  <div class="foot"><span class="badge script">含 1 个脚本 · 自动安装</span><a class="dl" href="blocks/clean-text/智能换行合并.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">繁</div>
+    <div><div class="nm">繁简标点整理</div><div class="tp">运行命令</div></div></div>
+  <div class="hint">去空白、英文标点转中文、繁简互转</div>
+  
+  <div class="files">随附：zh_clean_icon.py、zh_conv_tables.py</div>
+  <div class="foot"><span class="badge script">含 2 个脚本 · 自动安装</span><a class="dl" href="blocks/zh-clean/繁简标点整理.onetap.json" download>下载 .onetap.json</a></div>
+</div></div>
+<footer>OneTap · 面板与功能块完全分离 · 全部功能块为本地文件，不联网、不上传文本</footer>
+</div>
+</body>
+</html>

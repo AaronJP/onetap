@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OneTap · 文本处理块（第一阶段 Demo）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 20px 40px;
+    font-family: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    font-size: 13px; color: #1f2d3d; background: #eef2f8;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; color: #16324f; }
+  .lead { margin: 0 0 18px; color: #5a6b80; font-size: 12.5px; line-height: 1.7; }
+  .lead b { color: #2f6fd0; }
+  .stage { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+
+  /* ---------- 左侧模拟面板 ---------- */
+  .panel-wrap { flex: 0 0 300px; position: relative; }
+  .panel-hint { font-size: 11.5px; color: #77879a; margin: 0 0 8px 2px; }
+  .panel {
+    width: 290px; background: #f5f7fa; border-radius: 10px; overflow: hidden;
+    box-shadow: 0 10px 28px rgba(31,45,61,.16);
+  }
+  .p-head {
+    height: 24px; background: #4a90e2; display: flex; align-items: center;
+    padding: 0 6px; color: #fff; gap: 4px;
+  }
+  .p-logo {
+    width: 14px; height: 14px; border-radius: 4px; background: #fff; color: #2f6fd0;
+    font-size: 10px; font-weight: 800; display: grid; place-items: center; margin-left: 4px;
+  }
+  .p-title { font-size: 11.5px; font-weight: 700; letter-spacing: .2px; }
+  .p-head .spacer { flex: 1; }
+  .p-head .hbtn {
+    width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center;
+    font-size: 11px; color: #eaf2ff; opacity: .9;
+  }
+  .p-body { padding: 8px; display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
+  .p-tile {
+    width: 64px; height: 64px; border-radius: 8px; border: 1px solid #d7dee7;
+    background: #fff; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; cursor: pointer; user-select: none; padding: 4px 2px;
+    transition: background .15s, border-color .15s, transform .1s;
+  }
+  .p-tile:hover { background: #e8f1ff; border-color: #6aa6f5; }
+  .p-tile.active { background: #e8f1ff; border: 2px solid #2f6fd0; box-shadow: 0 0 0 2px rgba(47,111,208,.15); }
+  .p-tile .ic { font-size: 19px; line-height: 1; color: #2f6fd0; font-weight: 700; }
+  .p-tile .nm { font-size: 9.5px; font-weight: 700; margin-top: 4px; color: #1f2d3d; text-align: center; line-height: 1.15; }
+  .p-tile .tag-new {
+    position: absolute; top: -5px; right: -4px; background: #e65d4f; color: #fff;
+    font-size: 8px; padding: 1px 4px; border-radius: 6px;
+  }
+  .p-tile-wrap { position: relative; width: 64px; height: 64px; }
+  .p-slot {
+    width: 64px; height: 64px; border-radius: 8px; border: 1px dashed rgba(158,194,245,.75);
+    background: rgba(255,255,255,.35); display: grid; place-items: center;
+  }
+  .p-slot span {
+    width: 38px; height: 38px; border-radius: 50%; background: rgba(159,216,180,.75);
+    color: #fff; font-size: 25px; font-weight: 700; display: grid; place-items: center;
+    padding-bottom: 3px;
+  }
+  .clip-mock {
+    margin-top: 14px; background: #fff; border: 1px solid #dbe4ef; border-radius: 10px;
+    padding: 10px 12px; width: 290px;
+  }
+  .clip-mock h4 { margin: 0 0 6px; font-size: 12px; color: #2f6fd0; }
+  .clip-mock pre {
+    margin: 0; max-height: 96px; overflow: auto; background: #f6f8fb; border-radius: 6px;
+    padding: 7px 9px; font-size: 11.5px; white-space: pre-wrap; color: #34495e;
+    font-family: ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+  }
+
+  /* 右键菜单 */
+  .ctx-menu {
+    position: absolute; z-index: 30; min-width: 130px; background: #fff;
+    border: 1px solid #cfd8e3; border-radius: 8px; padding: 5px 0;
+    box-shadow: 0 8px 24px rgba(20,40,70,.22); font-size: 12.5px; display: none;
+  }
+  .ctx-menu.show { display: block; }
+  .ctx-menu div { padding: 6px 14px; cursor: pointer; display: flex; justify-content: space-between; gap: 16px; }
+  .ctx-menu div:hover { background: #e8f1ff; color: #1f5fbf; }
+  .ctx-menu .ck { color: #2f6fd0; }
+  .ctx-menu hr { border: none; border-top: 1px solid #e6edf5; margin: 4px 0; }
+
+  /* ---------- 右侧编辑窗 ---------- */
+  .dlg {
+    flex: 1 1 520px; max-width: 640px; background: #fff; border: 1px solid #d9e2ee;
+    border-radius: 12px; box-shadow: 0 12px 34px rgba(31,45,61,.14); overflow: hidden;
+  }
+  .dlg-head {
+    padding: 12px 16px; border-bottom: 1px solid #e8eef6; display: flex; align-items: center; gap: 10px;
+    background: #f8fbff;
+  }
+  .dlg-head .ttl { font-size: 14px; font-weight: 700; color: #16324f; }
+  .dlg-head .sub { font-size: 11.5px; color: #6b7d93; }
+  .badge {
+    font-size: 10.5px; background: #e3efff; color: #1f5fbf; border-radius: 10px;
+    padding: 2px 8px; font-weight: 600; margin-left: auto;
+  }
+  .dlg-body { padding: 14px 16px 6px; max-height: 76vh; overflow: auto; }
+  .row2 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .field label.lbl { display: block; font-size: 11.5px; color: #5a6b80; margin-bottom: 4px; }
+  input[type="text"], select, textarea {
+    width: 100%; border: 1px solid #cfd9e6; border-radius: 7px; padding: 6px 9px;
+    font-size: 12.5px; color: #1f2d3d; background: #fff; outline: none;
+    font-family: inherit;
+  }
+  input[type="text"]:focus, select:focus, textarea:focus { border-color: #6aa6f5; box-shadow: 0 0 0 2px rgba(106,166,245,.18); }
+  textarea {
+    resize: vertical; font-family: ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+    font-size: 12px; line-height: 1.5;
+  }
+  .sec {
+    border: 1px solid #e3eaf3; border-radius: 10px; padding: 10px 12px 12px; margin-bottom: 12px;
+    background: #fcfdff;
+  }
+  .sec-h { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .sec-h .no {
+    width: 18px; height: 18px; border-radius: 50%; background: #e3efff; color: #1f5fbf;
+    font-size: 10.5px; font-weight: 700; display: grid; place-items: center;
+  }
+  .sec-h .t { font-weight: 700; font-size: 12.5px; color: #25405f; }
+  .sec-h .note { margin-left: auto; font-size: 11px; color: #7d8ea1; }
+  .checks { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 12px; color: #3d4f63; }
+  .checks label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .checks input { accent-color: #2f6fd0; }
+  .io-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .io-card {
+    border: 1px solid #e1e9f3; border-radius: 8px; padding: 8px 10px; background: #fff;
+  }
+  .io-card .k { font-size: 10.5px; color: #7d8ea1; margin-bottom: 5px; }
+  .io-card .v { font-size: 12px; color: #25405f; font-weight: 600; }
+  .io-card .s { font-size: 11px; color: #8a99ab; margin-top: 3px; }
+
+  /* 规则列表 */
+  .rule-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  .rule {
+    display: flex; align-items: center; gap: 8px; border: 1px solid #e1e9f3; border-radius: 8px;
+    padding: 6px 8px; background: #fff; cursor: pointer;
+  }
+  .rule:hover { border-color: #9ec2f5; }
+  .rule.sel { border-color: #2f6fd0; background: #f2f8ff; }
+  .rule .idx {
+    width: 17px; height: 17px; border-radius: 50%; background: #eef4fc; color: #5a6b80;
+    font-size: 10px; font-weight: 700; display: grid; place-items: center; flex: 0 0 17px;
+  }
+  .rule.sel .idx { background: #2f6fd0; color: #fff; }
+  .rule .desc { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rule .desc code { font-family: ui-monospace, Menlo, Consolas, monospace; color: #1f5fbf; background: #eef5ff; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+  .rule .desc .arr { color: #8a99ab; margin: 0 3px; }
+  .rule .desc code.repl { color: #237a57; background: #eaf7f1; }
+  .rule .flags { display: flex; gap: 3px; flex: 0 0 auto; }
+  .rule .flag { font-size: 9.5px; background: #f1f4f9; color: #5a6b80; border-radius: 4px; padding: 1px 4px; font-family: monospace; }
+  .rbtn {
+    border: none; background: transparent; cursor: pointer; width: 22px; height: 22px;
+    border-radius: 5px; color: #6b7d93; font-size: 13px; display: grid; place-items: center;
+    padding: 0;
+  }
+  .rbtn:hover { background: #e8f1ff; color: #1f5fbf; }
+  .rbtn.del:hover { background: #ffe9e5; color: #d94832; }
+  .empty-rules { font-size: 12px; color: #8a99ab; text-align: center; padding: 8px 0; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .preset {
+    border: 1px solid #cfdff3; background: #f4f9ff; color: #1f5fbf; border-radius: 14px;
+    padding: 3px 10px; font-size: 11px; cursor: pointer;
+  }
+  .preset:hover { background: #e1efff; border-color: #6aa6f5; }
+  .add-rule {
+    border: 1px dashed #9ec2f5; background: #f8fbff; color: #2f6fd0; border-radius: 8px;
+    padding: 6px 12px; font-size: 12px; cursor: pointer; width: 100%; font-weight: 600;
+  }
+  .add-rule:hover { background: #eaf3ff; }
+
+  .rule-edit {
+    margin-top: 10px; border: 1px solid #cfe0f6; border-radius: 8px; background: #f7fbff;
+    padding: 10px; display: none;
+  }
+  .rule-edit.show { display: block; }
+  .rule-edit .title { font-size: 11.5px; font-weight: 700; color: #1f5fbf; margin-bottom: 7px; }
+  .rule-edit .grid3 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 7px; }
+  .rule-edit .mini-lbl { font-size: 11px; color: #5a6b80; margin-bottom: 3px; display: block; }
+  .rule-edit .fhint { font-size: 11px; color: #77879a; margin-top: 5px; line-height: 1.5; }
+
+  /* 试运行 */
+  .run-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .run-grid .cap { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .run-grid .cap span { font-size: 11px; color: #5a6b80; }
+  .run-area {
+    min-height: 120px; border: 1px solid #d5dfec; border-radius: 8px; padding: 8px 9px;
+    font-family: ui-monospace, Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+    font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow: auto;
+    background: #f9fbfe; color: #34495e;
+  }
+  .run-area.out { background: #f1fbf6; border-color: #bfe3d1; color: #1d4d3a; }
+  .run-area.err { background: #fff4f2; border-color: #f0c2b8; color: #b33924; }
+  .run-tools { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid #cfd9e6; background: #fff; color: #33475c; border-radius: 7px;
+    padding: 5px 12px; font-size: 12px; cursor: pointer;
+  }
+  .btn:hover { background: #f2f7ff; border-color: #9ec2f5; }
+  .btn.primary { background: #2f6fd0; border-color: #2f6fd0; color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #2660ba; }
+  .run-stat { margin-left: auto; font-size: 11.5px; color: #5a6b80; }
+  .run-stat b { color: #1f5fbf; }
+
+  .dlg-foot {
+    padding: 10px 16px; border-top: 1px solid #e8eef6; background: #f8fbff;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .dlg-foot .grow { flex: 1; }
+  .foot-note { font-size: 11px; color: #8a99ab; }
+
+  .notes {
+    margin-top: 16px; background: #fff; border: 1px solid #dbe4ef; border-radius: 10px;
+    padding: 12px 16px; max-width: 640px; font-size: 12px; color: #4a5d72; line-height: 1.8;
+  }
+  .notes b { color: #25405f; }
+  .notes code { background: #f1f5fa; padding: 1px 5px; border-radius: 4px; font-family: monospace; font-size: 11.5px; color: #1f5fbf; }
+
+  /* toast */
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(12px);
+    background: #1f2d3d; color: #fff; padding: 9px 18px; border-radius: 20px;
+    font-size: 12.5px; opacity: 0; pointer-events: none; transition: all .25s;
+    box-shadow: 0 8px 24px rgba(0,0,0,.25); z-index: 60;
+  }
+  .toast.show { opacity: .95; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 900px) { .dlg { max-width: none; } }
+</style>
+</head>
+<body>
+  <h1>OneTap · 「文本处理」块类型交互 Demo</h1>
+  <p class="lead">
+    第一阶段（低级）：<b>读取剪贴板 → 按顺序套用多条正则规则 → 写回剪贴板</b>，带常用预设、规则编辑和试运行预览。
+    可在右侧编辑规则、改测试文本，结果实时刷新；左侧模拟面板中 <b>清理文本</b> 块右键可看菜单。
+  </p>
+
+  <div class="stage">
+    <!-- ============ 左侧：模拟面板 ============ -->
+    <div class="panel-wrap">
+      <div class="panel-hint">左侧：OneTap 面板（290px）· 右键「清理文本」看菜单</div>
+      <div class="panel" id="panel">
+        <div class="p-head">
+          <div class="p-logo">O</div>
+          <div class="p-title">OneTap</div>
+          <div class="spacer"></div>
+          <div class="hbtn">⚙</div>
+          <div class="hbtn">＋</div>
+          <div class="hbtn">📌</div>
+          <div class="hbtn">✕</div>
+        </div>
+        <div class="p-body" id="pbody"></div>
+      </div>
+      <div class="clip-mock">
+        <h4>模拟剪贴板</h4>
+        <pre id="clipPreview"></pre>
+      </div>
+    </div>
+
+    <!-- ============ 右侧：编辑窗 ============ -->
+    <div class="dlg">
+      <div class="dlg-head">
+        <div>
+          <div class="ttl">编辑块</div>
+          <div class="sub">▲ 新建类型：文本处理（剪贴板 / 正则）</div>
+        </div>
+        <div class="badge">第一阶段 Demo</div>
+      </div>
+
+      <div class="dlg-body">
+        <div class="row2">
+          <div class="field">
+            <label class="lbl">名称</label>
+            <input type="text" id="nameInput" value="清理文本">
+          </div>
+          <div class="field">
+            <label class="lbl">图标</label>
+            <input type="text" id="iconInput" value="✂">
+          </div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label class="lbl">类型</label>
+            <select id="typeSelect">
+              <option value="command">启动软件 / 运行命令</option>
+              <option value="keys">模拟按键序列</option>
+              <option value="url">打开网址</option>
+              <option value="textproc" selected>✨ 文本处理（剪贴板正则）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="lbl">输入来源</label>
+            <select id="srcSelect">
+              <option value="clipboard" selected>剪贴板</option>
+              <option value="primary">当前选中文字（PRIMARY）</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 规则区 -->
+        <div class="sec">
+          <div class="sec-h">
+            <div class="no">1</div>
+            <div class="t">处理规则（按从上到下顺序执行）</div>
+            <div class="note" id="ruleCountNote"></div>
+          </div>
+          <div class="rule-list" id="ruleList"></div>
+          <div class="presets" id="presets"></div>
+          <button class="add-rule" id="addRuleBtn">＋ 添加规则</button>
+
+          <div class="rule-edit" id="ruleEdit">
+            <div class="title" id="ruleEditTitle">编辑规则</div>
+            <div class="grid3">
+              <div>
+                <span class="mini-lbl">查找（正则表达式）</span>
+                <input type="text" id="patInput" placeholder="例如 \r?\n">
+              </div>
+              <div>
+                <span class="mini-lbl">替换为</span>
+                <input type="text" id="repInput" placeholder="留空表示删除匹配内容">
+              </div>
+            </div>
+            <div class="checks">
+              <label><input type="checkbox" id="flagI"> 忽略大小写 <code style="font-size:10px;color:#7d8ea1">i</code></label>
+              <label><input type="checkbox" id="flagM" checked> 多行模式（^ $ 按行） <code style="font-size:10px;color:#7d8ea1">m</code></label>
+              <label><input type="checkbox" id="flagS"> 点号匹配换行 <code style="font-size:10px;color:#7d8ea1">s</code></label>
+              <label><input type="checkbox" id="flagFirst"> 只替换第一处</label>
+            </div>
+            <div class="fhint">替换里可用分组引用 <b>\1</b>（第 1 组）、<b>\g&lt;name&gt;</b> 等；正式版用 Python <code>re</code>，支持前后查找、命名分组等复杂写法。</div>
+          </div>
+        </div>
+
+        <!-- 输出设置 -->
+        <div class="sec">
+          <div class="sec-h">
+            <div class="no">2</div>
+            <div class="t">输出</div>
+            <div class="note">成功后自动写回剪贴板，直接 Ctrl+V 即可粘贴</div>
+          </div>
+          <div class="checks">
+            <label><input type="checkbox" id="writeClip" checked> 写回剪贴板</label>
+            <label><input type="checkbox" id="notifyAfter" checked> 处理完提示（静音提示）</label>
+            <label><input type="checkbox" id="keepOnEmpty" checked> 结果为空时保留原剪贴板</label>
+          </div>
+          <div class="fhint" style="font-size:11px;color:#7d8ea1;margin-top:6px;line-height:1.6">
+            若正则有语法错误或没有任何匹配，不会写回并弹出错误提示；复杂正则放到后台线程执行，不卡界面。
+          </div>
+        </div>
+
+        <!-- 试运行 -->
+        <div class="sec">
+          <div class="sec-h">
+            <div class="no">3</div>
+            <div class="t">试运行</div>
+            <div class="note">随便贴一段文本，实时看结果</div>
+          </div>
+          <div class="run-grid">
+            <div>
+              <div class="cap"><span>测试文本</span><span id="inLen"></span></div>
+              <textarea id="sampleInput" rows="6"></textarea>
+            </div>
+            <div>
+              <div class="cap"><span>处理结果</span><span id="outLen"></span></div>
+              <div class="run-area out" id="sampleOutput"></div>
+            </div>
+          </div>
+          <div class="run-tools">
+            <button class="btn" id="sampleResetBtn">恢复示例文本</button>
+            <button class="btn" id="runTestBtn">试运行</button>
+            <button class="btn primary" id="runClipBtn">模拟执行（写回剪贴板）</button>
+            <div class="run-stat" id="runStat"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dlg-foot">
+        <span class="foot-note">规则与块一起保存在 panel.json / 导出 .onetap.json</span>
+        <span class="grow"></span>
+        <button class="btn" id="cancelBtn">取消</button>
+        <button class="btn primary" id="saveBtn">保存块</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <b>Demo 说明（仅演示交互，尚未改动面板程序）</b><br>
+    · 第一阶段范围：剪贴板/选中文字输入 → 多条正则规则（支持 i/m/s 选项与分组引用）→ 写回剪贴板；预设里包含删除换行、压缩空行、去首尾空白、去行首尾空格、筛选含关键字的行等，可一键添加后再改。<br>
+    · 后续第二阶段再考虑「文本变量」<code>{clipboard}</code> / <code>{input:提示}</code> / <code>{上一步结果}</code> 与多步流水线；这一阶段保持简单，一个块就是一条剪切板清洗规则链。<br>
+    · 右键扩展动作、块快捷键、导出/导入都可直接复用同一类型——右键动作可另存一套规则（如「提取邮箱」「只留数字」）。<br>
+    · 本 Demo 里的正则由浏览器 JS 模拟执行，正式实现用 Python <code>re</code>，分组引用写法为 <code>\1</code>。
+  </div>
+
+  <!-- 右键菜单 -->
+  <div class="ctx-menu" id="ctxMenu">
+    <div data-cmd="edit">编辑</div>
+    <div data-cmd="magnet">悬浮</div>
+    <div data-cmd="export">导出</div>
+    <div data-cmd="delete">删除</div>
+    <div data-cmd="notify">执行后提示 <span class="ck">✓</span></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- 模拟面板块 ----------
+  var panelTiles = [
+    { name: "块合并", icon: "≡", active: false },
+    { name: "块分拆", icon: "⋮", active: false },
+    { name: "清理文本", icon: "✂", active: true, isNew: true, id: "clean" },
+    { name: "繁简整理", icon: "繁", active: false },
+    { name: "截图", icon: "▣", active: false },
+    { name: "智能合并", icon: "⇄", active: false },
+    { name: "打开终端", icon: ">_", active: false },
+    { name: "文件管理器", icon: "▤", active: false }
+  ];
+
+  var DEFAULT_SAMPLE = "第一行文字，\r\n第二行文字，\r\n\r\n\r\n第三行多余空行   \r\n   第四行带空格，\r\n\r\n第五行结尾   ";
+
+  // 规则：pattern 用 Python 风格写法展示；Demo 用 JS RegExp 执行
+  var rules = [
+    { find: "\\r?\\n", repl: "", i: false, m: true, s: false, first: false },
+    { find: "[ \\t]+$", repl: "", i: false, m: true, s: false, first: false }
+  ];
+  var selectedRule = 0;
+  var editingNew = false;
+
+  var sampleInput = DEFAULT_SAMPLE;
+  var clipboardText = DEFAULT_SAMPLE;
+
+  var PRESETS = [
+    { label: "删除所有换行", find: "\\r?\\n", repl: "", i: false, m: true, s: false, first: false },
+    { label: "换行换成空格", find: "\\r?\\n", repl: " ", i: false, m: true, s: false, first: false },
+    { label: "压缩连续空行", find: "\\n{3,}", repl: "\\n\\n", i: false, m: true, s: false, first: false },
+    { label: "去首尾空白", find: "^\\s+|\\s+$", repl: "", i: false, m: true, s: false, first: false },
+    { label: "去行首尾空格", find: "^[ \\t]+|[ \\t]+$", repl: "", i: false, m: true, s: false, first: false },
+    { label: "行尾加减去多余空格", find: " {2,}", repl: " ", i: false, m: false, s: false, first: false },
+    { label: "筛选含「关键词」的行", find: "^(?!.*关键词).*\\n?", repl: "", i: false, m: true, s: false, first: false }
+  ];
+
+  function $(id) { return document.getElementById(id); }
+
+  // ---------- 面板渲染 ----------
+  function renderPanel() {
+    var body = $("pbody");
+    body.innerHTML = "";
+    panelTiles.forEach(function (t) {
+      if (t.id === "clean") {
+        t.name = $("nameInput").value.trim() || "清理文本";
+        t.icon = $("iconInput").value.trim() || "✂";
+      }
+      var wrap = document.createElement("div");
+      wrap.className = "p-tile-wrap";
+      var el = document.createElement("div");
+      el.className = "p-tile" + (t.active ? " active" : "");
+      el.innerHTML = '<div class="ic">' + esc(t.icon) + '</div><div class="nm">' + esc(t.name) + '</div>';
+      el.title = t.id === "clean" ? "左键：执行文本处理；右键：菜单" : t.name;
+      el.addEventListener("click", function () {
+        if (t.id === "clean") {
+          runOnClipboard(true);
+        } else {
+          toast("「" + t.name + "」为示意块，Demo 只演示文本处理块");
+        }
+      });
+      if (t.id === "clean") {
+        el.addEventListener("contextmenu", function (ev) {
+          ev.preventDefault();
+          showCtx(ev, wrap);
+        });
+      }
+      wrap.appendChild(el);
+      if (t.isNew) {
+        var tag = document.createElement("span");
+        tag.className = "tag-new";
+        tag.textContent = "新";
+        wrap.appendChild(tag);
+      }
+      body.appendChild(wrap);
+    });
+    // 末尾空白添加入口
+    var slot = document.createElement("div");
+    slot.className = "p-slot";
+    slot.innerHTML = "<span>+</span>";
+    slot.title = "点击：新建或导入功能块";
+    body.appendChild(slot);
+    $("clipPreview").textContent = clipboardText;
+  }
+
+  // ---------- 右键菜单 ----------
+  function showCtx(ev, wrapEl) {
+    var menu = $("ctxMenu");
+    var rect = wrapEl.getBoundingClientRect();
+    menu.style.left = (rect.right + 4 + window.scrollX) + "px";
+    menu.style.top = (rect.top + window.scrollY) + "px";
+    menu.classList.add("show");
+  }
+  document.addEventListener("click", function () { $("ctxMenu").classList.remove("show"); });
+  $("ctxMenu").addEventListener("click", function (ev) {
+    var item = ev.target.closest("[data-cmd]");
+    if (!item) return;
+    var cmd = item.getAttribute("data-cmd");
+    $("ctxMenu").classList.remove("show");
+    if (cmd === "edit") {
+      toast("打开编辑块窗（右侧即编辑窗预览）");
+      $("nameInput").focus();
+    } else if (cmd === "magnet") {
+      toast("已悬浮到桌面（Demo 仅提示）");
+    } else if (cmd === "export") {
+      toast("导出为 清理文本.onetap.json（含文本处理规则）");
+    } else if (cmd === "delete") {
+      toast("删除此块（Demo 不真正删除）");
+    } else if (cmd === "notify") {
+      var ck = item.querySelector(".ck");
+      ck.textContent = ck.textContent ? "" : "✓";
+      toast("执行后提示：已" + (ck.textContent ? "开启" : "关闭"));
+    }
+  });
+
+  // ---------- 正则执行 ----------
+  // 将 Python 风格替换引用 \1 / \g<name> 转为 JS 风格 $1 / $<name>（仅 Demo 模拟）
+  function jsReplacement(repl) {
+    return repl
+      .replace(/\\g<([A-Za-z_][A-Za-z0-9_]*)>/g, "$$<$1>")
+      .replace(/\\(\d+)/g, "$$$1")
+      .replace(/\\r/g, "\r")
+      .replace(/\\n/g, "\n")
+      .replace(/\\t/g, "\t")
+      .replace(/\\\\/g, "\\");
+  }
+
+  function applyRules(text) {
+    var current = text;
+    for (var idx = 0; idx < rules.length; idx++) {
+      var r = rules[idx];
+      if (!r.find) continue;
+      var flags = "g";                 // Python re.sub 默认替换全部
+      if (r.first) flags = "";
+      if (r.i) flags += "i";
+      if (r.m) flags += "m";
+      if (r.s) flags += "s";
+      var re;
+      try {
+        re = new RegExp(r.find, flags);
+      } catch (e) {
+        throw new Error("第 " + (idx + 1) + " 条规则正则无效：" + e.message);
+      }
+      try {
+        current = current.replace(re, jsReplacement(r.repl || ""));
+      } catch (e2) {
+        throw new Error("第 " + (idx + 1) + " 条规则替换无效：" + e2.message);
+      }
+    }
+    return current;
+  }
+
+  // ---------- 规则列表渲染 ----------
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+  function visRepl(s) { return s === "" ? "（空）" : s.replace(/\n/g, "\\n").replace(/\t/g, "\\t"); }
+  function flagsText(r) {
+    var f = [];
+    if (r.i) f.push("i");
+    if (r.m) f.push("m");
+    if (r.s) f.push("s");
+    if (r.first) f.push("首处");
+    return f;
+  }
+
+  function renderRules() {
+    var list = $("ruleList");
+    list.innerHTML = "";
+    $("ruleCountNote").textContent = rules.length ? "共 " + rules.length + " 条" : "暂无规则";
+    if (!rules.length) {
+      var empty = document.createElement("div");
+      empty.className = "empty-rules";
+      empty.textContent = "还没有规则，点下方预设或「＋ 添加规则」";
+      list.appendChild(empty);
+    } else {
+      rules.forEach(function (r, i) {
+        var row = document.createElement("div");
+        row.className = "rule" + (i === selectedRule && !editingNew ? " sel" : "");
+        var fl = flagsText(r);
+        row.innerHTML =
+          '<div class="idx">' + (i + 1) + '</div>' +
+          '<div class="desc"><code>' + esc(r.find || "（空）") + '</code>' +
+          '<span class="arr">→</span><code class="repl">' + esc(visRepl(r.repl || "")) + '</code></div>' +
+          '<div class="flags">' + fl.map(function (x) { return '<span class="flag">' + x + '</span>'; }).join("") + '</div>' +
+          '<button class="rbtn up" title="上移">↑</button>' +
+          '<button class="rbtn down" title="下移">↓</button>' +
+          '<button class="rbtn del" title="删除规则">×</button>';
+        row.addEventListener("click", function (ev) {
+          var btn = ev.target.closest("button");
+          if (btn) {
+            ev.stopPropagation();
+            if (btn.classList.contains("up") && i > 0) {
+              var tmp = rules[i - 1]; rules[i - 1] = rules[i]; rules[i] = tmp;
+              if (selectedRule === i) selectedRule = i - 1;
+              else if (selectedRule === i - 1) selectedRule = i;
+              refreshAll();
+            } else if (btn.classList.contains("down") && i < rules.length - 1) {
+              var tmp2 = rules[i + 1]; rules[i + 1] = rules[i]; rules[i] = tmp2;
+              if (selectedRule === i) selectedRule = i + 1;
+              else if (selectedRule === i + 1) selectedRule = i;
+              refreshAll();
+            } else if (btn.classList.contains("del")) {
+              rules.splice(i, 1);
+              if (selectedRule >= rules.length) selectedRule = rules.length - 1;
+              editingNew = false;
+              refreshAll();
+            }
+            return;
+          }
+          selectedRule = i;
+          editingNew = false;
+          renderRules();
+          syncRuleEditor();
+        });
+        list.appendChild(row);
+      });
+    }
+    renderPresets();
+  }
+
+  function renderPresets() {
+    var box = $("presets");
+    box.innerHTML = "";
+    PRESETS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.className = "preset";
+      b.textContent = "＋ " + p.label;
+      b.addEventListener("click", function () {
+        rules.push({ find: p.find, repl: p.repl, i: p.i, m: p.m, s: p.s, first: p.first });
+        selectedRule = rules.length - 1;
+        editingNew = false;
+        refreshAll();
+        toast("已添加预设：" + p.label + "（可点规则修改）");
+      });
+      box.appendChild(b);
+    });
+  }
+
+  // ---------- 规则编辑区 ----------
+  function syncRuleEditor() {
+    var box = $("ruleEdit");
+    if (selectedRule < 0 || selectedRule >= rules.length) {
+      box.classList.remove("show");
+      return;
+    }
+    box.classList.add("show");
+    var r = rules[selectedRule];
+    $("ruleEditTitle").textContent = "编辑第 " + (selectedRule + 1) + " 条规则" + (editingNew ? "（新添加）" : "");
+    $("patInput").value = r.find;
+    $("repInput").value = r.repl;
+    $("flagI").checked = !!r.i;
+    $("flagM").checked = !!r.m;
+    $("flagS").checked = !!r.s;
+    $("flagFirst").checked = !!r.first;
+  }
+
+  function bindRuleInput() {
+    function upd() {
+      if (selectedRule < 0 || selectedRule >= rules.length) return;
+      var r = rules[selectedRule];
+      r.find = $("patInput").value;
+      r.repl = $("repInput").value;
+      r.i = $("flagI").checked;
+      r.m = $("flagM").checked;
+      r.s = $("flagS").checked;
+      r.first = $("flagFirst").checked;
+      renderRules();
+      updatePreview();
+    }
+    ["patInput", "repInput"].forEach(function (id) {
+      $(id).addEventListener("input", upd);
+    });
+    ["flagI", "flagM", "flagS", "flagFirst"].forEach(function (id) {
+      $(id).addEventListener("change", upd);
+    });
+  }
+
+  // ---------- 预览与执行 ----------
+  function updatePreview() {
+    var out = $("sampleOutput");
+    var inText = $("sampleInput").value;
+    $("inLen").textContent = inText.length + " 字";
+    var result;
+    try {
+      result = applyRules(inText);
+      out.className = "run-area out";
+      out.textContent = result === "" ? "（结果为空）" : result;
+      $("outLen").textContent = "→ " + result.length + " 字";
+      $("runStat").innerHTML = "规则 <b>" + rules.length + "</b> 条 · 输入 <b>" + inText.length +
+        "</b> 字 → 输出 <b>" + result.length + "</b> 字";
+      return result;
+    } catch (e) {
+      out.className = "run-area err";
+      out.textContent = "⚠ " + e.message;
+      $("outLen").textContent = "错误";
+      $("runStat").innerHTML = '<span style="color:#c0442e">规则有误，请修正后重试</span>';
+      throw e;
+    }
+  }
+
+  function runOnClipboard(fromTile) {
+    var result;
+    try {
+      result = applyRules(clipboardText);
+    } catch (e) {
+      toast("处理失败：" + e.message + "（已保留原剪贴板）");
+      return;
+    }
+    var keepOnEmpty = $("keepOnEmpty").checked;
+    if (keepOnEmpty && result === "") {
+      toast("结果为空，已保留原剪贴板");
+      return;
+    }
+    clipboardText = result;
+    renderPanel();
+    var msg = "已处理剪贴板：" + (fromTile ? "清理文本" : "试运行") +
+      " · " + rules.length + " 条规则 → " + result.length + " 字";
+    toast(msg + ($("notifyAfter").checked ? "（处理完提示已开启）" : ""));
+  }
+
+  // ---------- 刷新 ----------
+  function refreshAll() {
+    renderRules();
+    syncRuleEditor();
+    renderPanel();
+    try { updatePreview(); } catch (e) { /* 预览区已显示错误 */ }
+  }
+
+  // ---------- 初始化与事件 ----------
+  $("sampleInput").value = sampleInput;
+  bindRuleInput();
+
+  $("sampleInput").addEventListener("input", function () {
+    sampleInput = $("sampleInput").value;
+    try { updatePreview(); } catch (e) {}
+  });
+  $("sampleResetBtn").addEventListener("click", function () {
+    $("sampleInput").value = DEFAULT_SAMPLE;
+    try { updatePreview(); } catch (e) {}
+    toast("已恢复示例文本");
+  });
+  $("addRuleBtn").addEventListener("click", function () {
+    rules.push({ find: "", repl: "", i: false, m: true, s: false, first: false });
+    selectedRule = rules.length - 1;
+    editingNew = true;
+    refreshAll();
+    $("patInput").focus();
+  });
+  $("runTestBtn").addEventListener("click", function () {
+    try {
+      updatePreview();
+      toast("试运行完成");
+    } catch (e) {
+      toast("试运行失败：" + e.message);
+    }
+  });
+  $("runClipBtn").addEventListener("click", function () {
+    if ($("writeClip").checked) {
+      runOnClipboard(false);
+    } else {
+      toast("未勾选写回剪贴板，仅预览");
+    }
+  });
+  $("nameInput").addEventListener("input", renderPanel);
+  $("iconInput").addEventListener("input", renderPanel);
+  $("saveBtn").addEventListener("click", function () {
+    toast("已保存块「" + ($("nameInput").value.trim() || "清理文本") + "」：" +
+      rules.length + " 条文本处理规则（Demo 不写盘）");
+  });
+  $("cancelBtn").addEventListener("click", function () {
+    toast("已取消（Demo 不会丢失右侧预览）");
+  });
+
+  // toast
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("show"); }, 2200);
+  }
+  window.__toast = toast;
+
+  // 初始渲染
+  refreshAll();
+})();
+</script>
+</body>
+</html>

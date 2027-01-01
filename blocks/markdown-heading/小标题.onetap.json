@@ -1,0 +1,12 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "小标题",
+    "icon": "H3",
+    "type": "keys",
+    "value": "ctrl+Home shift+numbersign shift+numbersign shift+numbersign shift+numbersign space Return",
+    "hint": "行首插入三级标题"
+  }
+}

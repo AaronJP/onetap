@@ -1,0 +1,12 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "打开终端",
+    "icon": ">_",
+    "type": "command",
+    "value": "x-terminal-emulator",
+    "hint": "启动默认终端"
+  }
+}

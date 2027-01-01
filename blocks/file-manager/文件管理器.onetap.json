@@ -1,0 +1,32 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "文件管理器",
+    "icon": "📁",
+    "type": "command",
+    "value": "xdg-open ~",
+    "hint": "打开主目录",
+    "actions": [
+      {
+        "name": "下载",
+        "type": "command",
+        "value": "xdg-open ~/下载",
+        "params": []
+      },
+      {
+        "name": "文档",
+        "type": "command",
+        "value": "xdg-open ~/文档",
+        "params": []
+      },
+      {
+        "name": "桌面",
+        "type": "command",
+        "value": "xdg-open ~/桌面",
+        "params": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "Bing搜",
+    "icon": "🔎",
+    "type": "url",
+    "value": "https://cn.bing.com/search?q=",
+    "hint": "选中词一步搜索（默认追加到网址末尾）",
+    "actions": [
+      {
+        "name": "百度",
+        "type": "url",
+        "value": "https://www.baidu.com/",
+        "params": [],
+        "browser": "default",
+        "window_mode": "normal",
+        "sel_mode": "append"
+      },
+      {
+        "name": "谷歌",
+        "type": "url",
+        "value": "https://www.google.com/search?q=",
+        "params": [],
+        "browser": "default",
+        "window_mode": "normal",
+        "sel_mode": "append"
+      },
+      {
+        "name": "Bing国际",
+        "type": "url",
+        "value": "https://www.bing.com/search?q=",
+        "params": [],
+        "browser": "default",
+        "window_mode": "normal",
+        "sel_mode": "append"
+      }
+    ],
+    "browser": "default",
+    "window_mode": "normal",
+    "sel_mode": "append"
+  }
+}

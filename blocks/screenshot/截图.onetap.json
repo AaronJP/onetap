@@ -1,0 +1,46 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "截图",
+    "icon": "📷",
+    "type": "keys",
+    "value": "wait:2000 ctrl+shift+Print@0",
+    "hint": "延时 2 秒区域截图",
+    "actions": [
+      {
+        "name": "延时 3 秒 · 区域截图",
+        "type": "keys",
+        "value": "wait:3000 ctrl+shift+Print@0",
+        "params": []
+      },
+      {
+        "name": "立刻全屏截图",
+        "type": "keys",
+        "value": "Print",
+        "params": []
+      },
+      {
+        "name": "当前窗口截图",
+        "type": "keys",
+        "value": "alt+Print",
+        "params": []
+      },
+      {
+        "name": "自定义延时…",
+        "type": "keys",
+        "value": "wait:{秒数}s ctrl+shift+Print@0",
+        "params": [
+          {
+            "name": "秒数",
+            "kind": "number",
+            "default": "2",
+            "options": "",
+            "hint": "先摆好鼠标位置，再自动区域截图（秒）"
+          }
+        ]
+      }
+    ]
+  }
+}
