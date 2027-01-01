@@ -81,6 +81,9 @@
     border-radius:99px;padding:4px 11px;cursor:pointer}
   .chip:hover{border-color:#6aa6f5;color:#2f6fd0}
   .chip.on{background:#e8f1ff;border-color:#2f6fd0;color:#1d4f9c;font-weight:700}
+  .pick-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .add-pick{max-width:220px;color:#1d4f9c;font-weight:700;background:#f5f9ff;border-color:#b9cff0;cursor:pointer}
+  .add-pick:hover{border-color:#6aa6f5}
   .pal-grp{display:flex;gap:8px;align-items:baseline;margin-bottom:6px}
   .pal-g{flex:0 0 78px;font-size:11.5px;color:#8492a3}
   .pal-row{display:flex;gap:6px;flex-wrap:wrap;flex:1}
@@ -138,7 +141,7 @@
 
   <div class="tabs">
     <button class="tab active" data-pane="A">方案 A · 流水线卡片<small>每步参数全展开 · 适合自己搭流程</small></button>
-    <button class="tab" data-pane="B">方案 B · 常备预设<small>点选即用，不写正则 · 适合日常</small></button>
+    <button class="tab" data-pane="B">方案 B · 预设 + 下拉<small>4 个高频直接点，其余收进下拉 · 适合日常</small></button>
     <button class="tab" data-pane="C">方案 C · 折叠步骤条<small>一行一步，点开再改 · 适合步骤多</small></button>
   </div>
 
@@ -149,15 +152,15 @@
   </div>
 
   <div class="pane" id="paneB">
-    <div class="scheme-head"><h2>常备预设</h2><span class="tag">最简单 · 日常首选</span><span class="pos">先给现成的，不够再写正则</span></div>
+    <div class="scheme-head"><h2>常用预设 + 下拉选择</h2><span class="tag">最简单 · 日常首选</span><span class="pos">头部只留 4 个高频；其余全部收进一个下拉</span></div>
     <div class="dlg" id="panelB"></div>
-    <p class="scheme-note"><b>优点</b>：不写正则就能完成大部分日常清理；点一下加入、再点一下取消，配方顺序就是点击顺序，可随时上移下移；带参数的处理（每行加前缀、只留前 N 行、按关键词筛选）点进配方后会直接出现一个输入框。<br><b>能力</b>：与方案 A 完全等价——22 个常用预设覆盖全部行操作与清理动作；不够用时点「＋ 自定义规则」，四种类型（替换 / 提取 / 行操作 / 清理）都能自己写，类型还可在配方里随时切换。默认只是把参数和正则收起来了，不打扰日常使用。</p>
+    <p class="scheme-note"><b>优点</b>：不写正则就能完成大部分日常清理；最常用的 4 个一步点到，其余 18 个预设和 4 类自定义规则都收在「＋ 添加处理…」下拉里（按用途分组），选完自动加入配方并展开参数，界面只占两行。配方顺序就是点击/选择顺序，随时可上移下移；带参数的处理（每行加前缀、只留前 N 行、按关键词筛选）加入后直接出现输入框。<br><b>能力</b>：与方案 A 完全等价——22 个预设覆盖全部行操作与清理动作；不够用时下拉最底部就是「自定义规则」，替换 / 提取 / 行操作 / 清理四种类型都能自己写，类型还可在配方里切换。简洁来自「默认不看全部」，而不是「做不到」。</p>
   </div>
 
   <div class="pane" id="paneC">
     <div class="scheme-head"><h2>折叠步骤条</h2><span class="tag">紧凑 · 可扩展</span><span class="pos">将来把「打开网址」「模拟按键」也作为步骤接进来时，这套界面能直接复用</span></div>
     <div class="dlg" id="panelC"></div>
-    <p class="scheme-note"><b>优点</b>：一眼看清「一共几步、每步做什么」，步骤多也不乱；点哪步改哪步，改完收起又是一行。<br><b>代价</b>：看参数需要多点一下；对新用户来说不如方案 B 直接。</p>
+    <p class="scheme-note"><b>优点</b>：一眼看清「一共几步、每步做什么」，步骤多也不乱；点哪步改哪步，改完收起又是一行；添加步骤同样用分组下拉（和方案 B 共用一个选择器）。<br><b>代价</b>：看参数需要多点一下；对新用户来说不如方案 B 的 4 个高频预设直接。</p>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -428,21 +431,31 @@ function renderA(){
 }
 
 /* ================= 方案 B ================= */
+const QUICK_KEYS = ['squeeze','dropEmpty','joinlines','extractLinks'];
+function addPickerHTML(attr, placeholder){
+  let h = '<select class="sel add-pick" ' + attr + ' title="选择后自动加入并展开参数"><option value="">' + (placeholder || '＋ 添加处理…') + '</option>';
+  PALETTE_GROUPS.forEach(function(g){
+    h += '<optgroup label="' + g.name + '">' +
+      g.keys.map(function(k){ return '<option value="p:' + k + '">' + PRESETS[k].name + '</option>'; }).join('') +
+      '</optgroup>';
+  });
+  h += '<optgroup label="自定义规则（自己写条件 / 正则）">' +
+    TYPES.map(function(tp){ return '<option value="c:' + tp[0] + '">' + tp[1] + '</option>'; }).join('') +
+    '</optgroup></select>';
+  return h;
+}
 function renderB(){
   const s = S.B;
-  let h = '<div class="sec"><div class="sec-h">常用处理 <span class="sec-note">点一下加入配方，再点一下移除</span></div>';
-  PALETTE_GROUPS.forEach(function(g){
-    h += '<div class="pal-grp"><div class="pal-g">' + g.name + '</div><div class="pal-row">';
-    g.keys.forEach(function(key){
-      const on = s.recipe.some(function(it){ return it.key === key; });
-      h += '<button class="chip' + (on ? ' on' : '') + '" data-act="preset" data-key="' + key + '" title="' + esc(PRESETS[key].desc || '') + '">' + (on ? '✓ ' : '') + PRESETS[key].name + '</button>';
-    });
-    h += '</div></div>';
+  let h = '<div class="sec"><div class="sec-h">添加处理 <span class="sec-note">常用 4 个直接点；其余 22 个处理与自定义规则都在下拉里，选中即加入配方</span></div>';
+  h += '<div class="pick-row">';
+  QUICK_KEYS.forEach(function(key){
+    const on = s.recipe.some(function(it){ return it.key === key; });
+    h += '<button class="chip' + (on ? ' on' : '') + '" data-act="preset" data-key="' + key + '" title="' + esc(PRESETS[key].desc || '') + '">' + (on ? '✓ ' : '') + PRESETS[key].name + '</button>';
   });
-  h += '</div>';
+  h += '<span class="pick-sep"></span>' + addPickerHTML('data-addpick') + '</div></div>';
 
-  h += '<div class="sec"><div class="sec-h">我的配方 <span class="sec-note">按顺序从上到下执行</span></div>';
-  if(!s.recipe.length) h += '<div class="empty">配方还是空的：点上面的常用处理，或在下面添加一条自定义规则</div>';
+  h += '<div class="sec"><div class="sec-h">我的配方 <span class="sec-note">按顺序从上到下执行；点步骤展开改参数</span></div>';
+  if(!s.recipe.length) h += '<div class="empty">配方还是空的：点上面的常用处理，或从「＋ 添加处理…」下拉里选一个</div>';
   s.recipe.forEach(function(it, i){
     const st = it.step;
     const p = it.key ? PRESETS[it.key] : null;
@@ -467,12 +480,7 @@ function renderB(){
         : '<div class="rule-b">' + fieldsHTML(st, i) + '</div>') +
     '</div>';
   });
-  h += '<div class="add-row"><span class="add-lbl">＋ 自定义规则（可自己写条件或正则）：</span>' +
-      '<button class="btn btn-ghost" data-act="custom" data-t="replace">查找 / 正则替换</button>' +
-      '<button class="btn btn-ghost" data-act="custom" data-t="extract">正则提取</button>' +
-      '<button class="btn btn-ghost" data-act="custom" data-t="lines">行操作</button>' +
-      '<button class="btn btn-ghost" data-act="custom" data-t="preset">清理空白</button>' +
-    '</div></div>';
+  h += '</div>';
   h += outputHTML('B');
   el('#panelB').innerHTML = h;
 }
@@ -505,10 +513,7 @@ function renderC(){
     '</div>';
   });
   if(!s.pipe.length) h += '<div class="empty">还没有步骤，在下面选择一种添加</div>';
-  h += '<div class="add-row"><span class="add-lbl">＋ 添加步骤</span>' +
-      '<select class="sel" data-addsel><option value="">选择一种…</option>' +
-        TYPES.map(function(tp){ return '<option value="' + tp[0] + '">' + tp[1] + '</option>'; }).join('') +
-      '</select></div></div>';
+  h += '<div class="add-row"><span class="add-lbl">＋ 添加步骤</span>' + addPickerHTML('data-addsel', '＋ 选择处理…') + '</div></div>';
   h += outputHTML('C');
   el('#panelC').innerHTML = h;
 }
@@ -561,11 +566,27 @@ function bindPanel(name, root){
     const s = S[name];
     if(t.dataset.out !== undefined){ s.out = t.value; return; }
     if(t.dataset.keep !== undefined){ s.keep = t.checked; return; }
-    if(t.dataset.addsel !== undefined){
-      if(t.value){
-        s.pipe.push(newStep(t.value));
-        s.open = s.pipe.length - 1;
-        render(name);
+    if(t.dataset.addsel !== undefined || t.dataset.addpick !== undefined){
+      const isB = t.dataset.addpick !== undefined;
+      const v = t.value;
+      if(v){
+        if(v.indexOf('p:') === 0){
+          const key = v.slice(2);
+          const dup = isB && S.B.recipe.some(function(it){ return it.key === key; });
+          if(!dup){
+            const stp = Object.assign(clone(PRESETS[key].step), {on: true});
+            if(isB) S.B.recipe.push({key: key, step: stp});
+            else { S.C.pipe.push(stp); S.C.open = S.C.pipe.length - 1; }
+          }
+        } else if(v.indexOf('c:') === 0){
+          const stp = newStep(v.slice(2));
+          if(isB) S.B.recipe.push({key: null, step: stp});
+          else { S.C.pipe.push(stp); S.C.open = S.C.pipe.length - 1; }
+        }
+        render(isB ? 'B' : 'C');
+        const root = el(isB ? '#panelB' : '#panelC');
+        const ins = root.querySelectorAll && root.querySelectorAll('.recipe-item .rule-b input, .step.open .rule-b input');
+        if(ins && ins.length) ins[ins.length - 1].focus();
       }
       return;
     }
