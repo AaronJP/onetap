@@ -1,0 +1,38 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "文本整理",
+    "icon": "🧹",
+    "type": "textproc",
+    "value": "",
+    "hint": "整理选中文字：每行去首尾空白 → 压缩连续空格 → 删除空行",
+    "shortcut": "",
+    "notify": false,
+    "rules": [
+      {
+        "t": "lines",
+        "on": true,
+        "op": "trim",
+        "key": "trimLines",
+        "arg": ""
+      },
+      {
+        "t": "preset",
+        "on": true,
+        "op": "squeeze",
+        "key": "squeeze"
+      },
+      {
+        "t": "lines",
+        "on": true,
+        "op": "dropEmpty",
+        "key": "dropEmpty",
+        "arg": ""
+      }
+    ],
+    "output": "paste",
+    "keep": true
+  }
+}

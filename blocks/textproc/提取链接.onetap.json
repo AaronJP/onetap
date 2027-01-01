@@ -1,0 +1,28 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "提取链接",
+    "icon": "🔗",
+    "type": "textproc",
+    "value": "",
+    "hint": "把选中文字里的所有网址提取到剪贴板（自动去重）；再粘贴即可",
+    "shortcut": "",
+    "notify": false,
+    "rules": [
+      {
+        "t": "extract",
+        "on": true,
+        "find": "https?:\\/\\/[^\\s，。；、）)】\\]>\\\"']+",
+        "group": 0,
+        "mode": "all",
+        "sep": "\n",
+        "dedupe": true,
+        "key": "extractLinks"
+      }
+    ],
+    "output": "copy",
+    "keep": true
+  }
+}

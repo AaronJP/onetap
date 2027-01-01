@@ -22,6 +22,7 @@ qcl_ensure_deps xclip xdotool python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicat
 
 qcl_install_py "$SRC/onetap_panel.py" "$BIN/onetap_panel.py"
 qcl_install_py "$SRC/quiet_notify.py" "$BIN/quiet_notify.py"
+qcl_install_py "$SRC/onetap_textproc.py" "$BIN/onetap_textproc.py"
 cp "$SRC/hotkeys.py" "$BIN/hotkeys.py"
 cp "$SRC/fa_icons.py" "$BIN/fa_icons.py"
 cp "$SRC/color_icons.py" "$BIN/color_icons.py"

@@ -72,6 +72,11 @@ except ImportError:
     def filter_color_icons(query="", category="全部"):
         return []
 
+try:
+    import onetap_textproc as textproc
+except ImportError:
+    textproc = None
+
 
 _COLOR_CHARS = frozenset(ch for ch, _label, _cat in COLOR_ICONS)
 
@@ -101,6 +106,7 @@ TYPE_LABELS = {
     "keys": "模拟按键序列",
     "url": "打开网址",
     "text": "输入文字",
+    "textproc": "文本处理（规则流水线）",
 }
 
 
@@ -244,6 +250,64 @@ def get_selected_text():
             except Exception:
                 continue
     return ""
+
+
+def read_selection_or_clipboard_raw():
+    """读取当前鼠标选中文字（PRIMARY），为空再读剪贴板（CLIPBOARD）。
+    与 get_selected_text 不同：不 strip，保留首尾空格与换行，供文本处理逐字处理。"""
+    owners = {"primary": True, "clipboard": True}
+    try:
+        from Xlib import display, X
+        d = display.Display()
+        atoms = {"primary": d.intern_atom("PRIMARY"),
+                 "clipboard": d.intern_atom("CLIPBOARD")}
+        owners = {k: d.get_selection_owner(a) != X.NONE for k, a in atoms.items()}
+        d.close()
+    except Exception:
+        pass
+    for sel in ("primary", "clipboard"):
+        if not owners.get(sel, True):
+            continue
+        for tool in ("xclip", "xsel"):
+            exe = shutil.which(tool)
+            if not exe:
+                continue
+            args = ([exe, "-selection", sel, "-o"] if tool == "xclip"
+                    else [exe, "-o", "-p" if sel == "primary" else "-b"])
+            try:
+                p = subprocess.run(args, capture_output=True, timeout=1.5)
+                txt = p.stdout.decode("utf-8", "ignore")
+                if p.returncode == 0 and txt.strip():
+                    return txt
+            except Exception:
+                continue
+    return ""
+
+
+def set_clipboard_text(text):
+    """把文本写入 X11 剪贴板（不 strip，不依赖 Qt）。失败返回 False。"""
+    data = str(text or "").encode("utf-8")
+    xclip = shutil.which("xclip")
+    if xclip:
+        try:
+            p = subprocess.Popen(
+                [xclip, "-selection", "clipboard", "-i", "-t", "UTF8_STRING"],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p.communicate(data)
+            return p.returncode == 0
+        except Exception:
+            pass
+    xsel = shutil.which("xsel")
+    if xsel:
+        try:
+            p = subprocess.Popen(
+                [xsel, "-b", "-i"], stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p.communicate(data)
+            return p.returncode == 0
+        except Exception:
+            pass
+    return False
 
 
 def apply_selection_to_url(url, sel_mode, selected_text):
@@ -599,7 +663,7 @@ def _script_refs_in_block(block):
             for x in v:
                 scan(x)
     for k, v in (block or {}).items():
-        if k != "files":
+        if k not in ("files", "rules"):
             scan(v)
     return refs
 
@@ -700,7 +764,9 @@ def normalize_imported_block(data):
         kind = "keys"
         if not value.startswith("text:"):
             value = "text:" + urllib.parse.quote(value, safe="")
-    if kind not in ("command", "keys", "url"):
+    if kind == "textproc":
+        value = ""
+    if kind not in ("command", "keys", "url", "textproc"):
         raise ValueError(f"不支持的功能块类型：{kind}")
     out = {
         "name": name,
@@ -722,6 +788,18 @@ def normalize_imported_block(data):
         out["window_mode"] = wm if wm in ("normal", "app") else "normal"
         sm = raw.get("sel_mode")
         out["sel_mode"] = sm if sm in ("none", "append", "replace") else "none"
+    if kind == "textproc":
+        if textproc is None:
+            raise ValueError("当前面板缺少文本处理模块，请重新运行 install.sh 更新")
+        try:
+            rules = textproc.normalize_rules(raw.get("rules"), strict=True)
+        except ValueError as e:
+            raise ValueError(f"文本处理块的处理步骤有误：{e}")
+        if not rules:
+            raise ValueError("文本处理块至少需要一个处理步骤")
+        out["rules"] = rules
+        out["output"] = "copy" if raw.get("output") == "copy" else "paste"
+        out["keep"] = bool(raw.get("keep", True))
     return out
 
 
@@ -1819,6 +1897,16 @@ class OneTapPanel(Gtk.Window):
         .seq-preview { font-family: monospace; font-size: 11px;
                        background: rgba(47,111,208,0.14); border-radius: 4px; padding: 2px 6px; }
         .seq-note { font-size: 10px; opacity: 0.7; }
+        /* textproc block editor */
+        .tp-chip { padding: 1px 8px; }
+        .tp-chip.tp-chip-on { background: rgba(47,111,208,0.18); font-weight: bold;
+                              border-color: rgba(47,111,208,0.55); }
+        .tp-title { font-weight: bold; }
+        .tp-desc { font-size: 10px; opacity: 0.65; }
+        .tp-note { font-size: 10px; opacity: 0.7; }
+        .tp-err { color: #c0392b; font-size: 11px; }
+        .tp-preview { font-family: monospace; font-size: 11px; }
+        .tp-rule-off { opacity: 0.55; }
         """
         provider = Gtk.CssProvider()
         provider.load_from_data(css)
@@ -2350,9 +2438,70 @@ class OneTapPanel(Gtk.Window):
         """优先用最近的活动窗口；其次用 PRIMARY 选区所属窗口。"""
         return self.last_external_wid or selection_owner_window()
 
+    def _run_textproc(self, tile):
+        """执行文本处理块：读取选区/剪贴板 → 按规则流水线处理 → 写回剪贴板（可选粘贴替换）。"""
+        if textproc is None:
+            self.notify("缺少文本处理模块 onetap_textproc.py，请重新运行 install.sh 安装面板")
+            return
+        rules = textproc.normalize_rules(tile.get("rules"), strict=False)
+        if not rules:
+            self.notify("文本处理块还没有添加任何处理步骤")
+            return
+        name = tile.get("name", "") or "文本处理"
+        output = tile.get("output") or "paste"
+        keep = bool(tile.get("keep", True))
+        want_notify = bool(tile.get("notify", False))
+        wid = self._target_window()
+
+        def work():
+            try:
+                text = read_selection_or_clipboard_raw()
+                if not text:
+                    GLib.idle_add(self.notify, "没有读到文字：请先选中文字或复制内容，再点此块")
+                    return
+                res = textproc.apply_pipeline(text, rules)
+                if res.get("error"):
+                    GLib.idle_add(self.notify, f"{name} · {res['error']}")
+                    return
+                out = res["text"]
+                if keep and out == text:
+                    if want_notify:
+                        GLib.idle_add(self.notify, f"{name}：文字没有变化，未改动剪贴板")
+                    return
+                if not set_clipboard_text(out):
+                    GLib.idle_add(self.notify, "写入剪贴板失败：请确认已安装 xclip")
+                    return
+                if output == "paste":
+                    time.sleep(0.06)
+                    target = wid or selection_owner_window()
+                    if target:
+                        # 不用 --sync：目标窗口已关闭/无法激活时会阻塞，非 sync 加超时即可
+                        try:
+                            subprocess.run(["xdotool", "windowactivate", target],
+                                           timeout=1.5, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+                        except (subprocess.TimeoutExpired, OSError):
+                            pass
+                        time.sleep(0.08)
+                    try:
+                        subprocess.run(["xdotool", "key", "--clearmodifiers",
+                                        "--delay", "18", "ctrl+v"], timeout=3,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass
+                if want_notify:
+                    GLib.idle_add(self.notify, f"{name} 已完成")
+            except Exception as e:
+                GLib.idle_add(self.notify, f"{name} 执行失败：{e}")
+
+        threading.Thread(target=work, daemon=True).start()
+
     def run_tile(self, tile):
         kind = tile.get("type", "command")
         value = tile.get("value", "")
+        if kind == "textproc":
+            self._run_textproc(tile)
+            return
         if not value:
             return
         want_notify = bool(tile.get("notify", False))
@@ -2830,9 +2979,17 @@ class OneTapPanel(Gtk.Window):
         l_type.get_style_context().add_class("seq-note")
         info.pack_start(l_type, False, False, 0)
         val = str(block.get("value", ""))
-        if len(val) > 72:
-            val = val[:69] + "…"
-        l_val = Gtk.Label(label="内容：" + val)
+        if block.get("type") == "textproc" and textproc is not None:
+            rules = textproc.normalize_rules(block.get("rules"), strict=False)
+            val = textproc.pipeline_summary(rules)
+            val_row_label = "处理步骤：" + val
+            if block.get("output") == "copy":
+                val_row_label += "（只写回剪贴板）"
+        else:
+            if len(val) > 72:
+                val = val[:69] + "…"
+            val_row_label = "内容：" + val
+        l_val = Gtk.Label(label=val_row_label)
         l_val.set_halign(Gtk.Align.START)
         l_val.set_line_wrap(True)
         l_val.set_max_width_chars(46)
@@ -3797,7 +3954,8 @@ class OneTapPanel(Gtk.Window):
             top_row.pack_start(e_name, True, True, 0)
             b_copy = Gtk.Button(label="复制主键动作")
             b_copy.set_tooltip_text("把此块左键/主键的名称、类型、内容复制到本条右键动作，再自由编辑")
-            b_copy.set_sensitive(isinstance(primary_tile, dict))
+            b_copy.set_sensitive(isinstance(primary_tile, dict)
+                                 and primary_tile.get("type") != "textproc")
             top_row.pack_start(b_copy, False, False, 0)
             dbox.pack_start(top_row, False, False, 0)
 
@@ -4200,6 +4358,636 @@ class OneTapPanel(Gtk.Window):
         box.pack_start(frame, False, False, 0)
         return get_actions
 
+    def _textproc_editor(self, box, initial_tile=None):
+        """文本处理块编辑区（方案 B：4 个高频快捷 + 分组下拉添加 + 配方列表 + 实时预览）。
+
+        返回 (frame, get_state)；get_state() -> {"rules": [...], "output": "paste|copy", "keep": bool}。
+        """
+        if textproc is None:
+            frame = Gtk.Frame(label="文本处理")
+            frame.set_shadow_type(Gtk.ShadowType.ETCHED_IN)
+            lbl = Gtk.Label(label="缺少文本处理模块 onetap_textproc.py，请重新运行 install.sh 更新面板后再使用。")
+            lbl.set_line_wrap(True)
+            lbl.set_margin_start(8)
+            lbl.set_margin_end(8)
+            lbl.set_margin_top(8)
+            lbl.set_margin_bottom(8)
+            frame.add(lbl)
+            return frame, lambda: {"rules": [], "output": "paste", "keep": True}
+
+        frame = Gtk.Frame(label="文本处理（按顺序执行：读取选中文字或剪贴板 → 逐条处理 → 写回）")
+        frame.set_shadow_type(Gtk.ShadowType.ETCHED_IN)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        inner.set_border_width(7)
+        frame.add(inner)
+
+        tile = initial_tile if isinstance(initial_tile, dict) else {}
+        is_existing = tile.get("type") == "textproc"
+        state = {
+            "rules": (textproc.normalize_rules(tile.get("rules"), strict=False) if is_existing
+                      else [dict(r) for r in textproc.DEFAULT_RULES]),
+            "output": (tile.get("output") or "paste") if is_existing else "paste",
+            "keep": bool(tile.get("keep", True)) if is_existing else True,
+            "src": textproc.SAMPLE_TEXT,
+            "building": False,
+            "preview_timer": None,
+            "last_result": ("", None),
+            "focus_last": False,
+            "row_first": {},
+        }
+        if state["output"] not in ("paste", "copy"):
+            state["output"] = "paste"
+
+        info = Gtk.Label(label="输入：选中文字优先，没有选中则读取剪贴板；输出写回剪贴板，并按下面方式粘贴。")
+        info.set_halign(Gtk.Align.START)
+        info.set_line_wrap(True)
+        info.get_style_context().add_class("tp-note")
+        inner.pack_start(info, False, False, 0)
+
+        out_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        out_row.pack_start(Gtk.Label(label="输出", width_chars=4), False, False, 0)
+        combo_out = Gtk.ComboBoxText()
+        combo_out.append("paste", "直接替换选中的文字（写回剪贴板并粘贴）")
+        combo_out.append("copy", "只写回剪贴板，不自动粘贴")
+        combo_out.set_active_id(state["output"])
+        if combo_out.get_active() < 0:
+            combo_out.set_active(0)
+        out_row.pack_start(combo_out, True, True, 0)
+        inner.pack_start(out_row, False, False, 0)
+
+        chk_keep = Gtk.CheckButton(label="文字没变化时不改剪贴板")
+        chk_keep.set_tooltip_text("文字没有变化时既不写剪贴板也不粘贴，保护原内容（默认开启）")
+        chk_keep.set_active(state["keep"])
+        inner.pack_start(chk_keep, False, False, 0)
+
+        # ---- 添加处理：4 个高频快捷 + 分组下拉 ----
+        add_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        quick_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        quick_btns = {}
+        for key in textproc.QUICK_KEYS:
+            btn = Gtk.Button(label=textproc.PRESETS[key]["name"])
+            btn.get_style_context().add_class("tp-chip")
+            btn.set_tooltip_text(textproc.PRESETS[key].get("desc", "")
+                                 + "（点一下加入配方，再点一下移除）")
+            btn.connect("clicked", lambda _b, k=key: on_quick(k))
+            quick_btns[key] = btn
+            quick_row.pack_start(btn, False, False, 0)
+        add_box.pack_start(quick_row, False, False, 0)
+
+        pick_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        lbl_pick = Gtk.Label(label="更多处理")
+        lbl_pick.get_style_context().add_class("tp-note")
+        pick_row.pack_start(lbl_pick, False, False, 0)
+        mb_pick = Gtk.MenuButton(label="＋ 添加处理…")
+        mb_pick.set_tooltip_text("按用途分组列出全部预设与自定义规则，选中即加入配方")
+        popover = Gtk.Popover()
+        pop_scroll = Gtk.ScrolledWindow()
+        pop_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        pop_scroll.set_min_content_width(300)
+        pop_scroll.set_max_content_height(360)
+        pop_scroll.set_min_content_height(160)
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        pop_box.set_border_width(8)
+        for grp in textproc.PALETTE_GROUPS:
+            gl = Gtk.Label(label=grp["name"])
+            gl.set_halign(Gtk.Align.START)
+            gl.get_style_context().add_class("tp-title")
+            gl.set_margin_top(4)
+            pop_box.pack_start(gl, False, False, 0)
+            for key in grp["keys"]:
+                p = textproc.PRESETS[key]
+                b = Gtk.Button(label="  " + p["name"])
+                b.set_relief(Gtk.ReliefStyle.NONE)
+                b.set_halign(Gtk.Align.FILL)
+                tip = p.get("desc", "")
+                if p.get("argPh"):
+                    tip = (tip + "；" if tip else "") + "加入后可填写参数"
+                b.set_tooltip_text(tip)
+                b.connect("clicked", lambda _b, k=key: add_preset(k))
+                pop_box.pack_start(b, False, False, 0)
+        gl = Gtk.Label(label="自定义规则（自己写条件 / 正则）")
+        gl.set_halign(Gtk.Align.START)
+        gl.get_style_context().add_class("tp-title")
+        gl.set_margin_top(8)
+        pop_box.pack_start(gl, False, False, 0)
+        for tid, tname in textproc.TYPES:
+            b = Gtk.Button(label="  " + tname)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_halign(Gtk.Align.FILL)
+            b.connect("clicked", lambda _b, t=tid: add_custom(t))
+            pop_box.pack_start(b, False, False, 0)
+        pop_scroll.add(pop_box)
+        popover.add(pop_scroll)
+        mb_pick.set_popover(popover)
+        pick_row.pack_start(mb_pick, False, False, 0)
+        add_box.pack_start(pick_row, False, False, 0)
+        inner.pack_start(add_box, False, False, 0)
+
+        # ---- 我的配方 ----
+        rf = Gtk.Frame(label="我的配方（按顺序从上到下执行；取消勾选可临时停用某一步）")
+        rf.set_shadow_type(Gtk.ShadowType.ETCHED_IN)
+        rinner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        rinner.set_border_width(6)
+        rf.add(rinner)
+        recipe_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        rinner.pack_start(recipe_box, False, False, 0)
+        inner.pack_start(rf, False, False, 0)
+
+        # ---- 试运行预览 ----
+        pf = Gtk.Frame(label="试运行预览（不影响你的剪贴板或选区）")
+        pf.set_shadow_type(Gtk.ShadowType.ETCHED_IN)
+        pinner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        pinner.set_border_width(8)
+        pf.add(pinner)
+
+        ptop = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        btn_read = Gtk.Button(label="读取当前选区 / 剪贴板")
+        btn_read.set_tooltip_text("把当前选中的文字（没有则读剪贴板）读到这里作为试运行原文")
+        ptop.pack_start(btn_read, False, False, 0)
+        l_stats = Gtk.Label(label="")
+        l_stats.set_halign(Gtk.Align.START)
+        l_stats.set_hexpand(True)
+        l_stats.get_style_context().add_class("tp-note")
+        ptop.pack_start(l_stats, True, True, 0)
+        btn_copy = Gtk.Button(label="复制结果到剪贴板")
+        btn_copy.set_tooltip_text("把右侧结果写入剪贴板，方便直接粘贴验证")
+        ptop.pack_start(btn_copy, False, False, 0)
+        pinner.pack_start(ptop, False, False, 0)
+
+        cols = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cols.set_homogeneous(True)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        l_src = Gtk.Label(label="原文（可编辑，或读取当前选区）")
+        l_src.set_halign(Gtk.Align.START)
+        l_src.get_style_context().add_class("tp-note")
+        left.pack_start(l_src, False, False, 0)
+        sv_src = Gtk.ScrolledWindow()
+        sv_src.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sv_src.set_min_content_height(68)
+        sv_src.set_max_content_height(88)
+        tv_src = Gtk.TextView()
+        tv_src.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        tv_src.set_monospace(True)
+        tv_src.get_style_context().add_class("tp-preview")
+        buf_src = tv_src.get_buffer()
+        sv_src.add(tv_src)
+        left.pack_start(sv_src, True, True, 0)
+        cols.pack_start(left, True, True, 0)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        l_out = Gtk.Label(label="结果（实时预览）")
+        l_out.set_halign(Gtk.Align.START)
+        l_out.get_style_context().add_class("tp-note")
+        right.pack_start(l_out, False, False, 0)
+        sv_out = Gtk.ScrolledWindow()
+        sv_out.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sv_out.set_min_content_height(68)
+        sv_out.set_max_content_height(88)
+        tv_out = Gtk.TextView()
+        tv_out.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        tv_out.set_monospace(True)
+        tv_out.set_editable(False)
+        tv_out.set_cursor_visible(False)
+        tv_out.get_style_context().add_class("tp-preview")
+        buf_out = tv_out.get_buffer()
+        sv_out.add(tv_out)
+        right.pack_start(sv_out, True, True, 0)
+        cols.pack_start(right, True, True, 0)
+        pinner.pack_start(cols, False, False, 0)
+
+        l_err = Gtk.Label(label="")
+        l_err.set_halign(Gtk.Align.START)
+        l_err.set_line_wrap(True)
+        l_err.set_max_width_chars(64)
+        l_err.set_no_show_all(True)
+        l_err.set_visible(False)
+        l_err.get_style_context().add_class("tp-err")
+        pinner.pack_start(l_err, False, False, 0)
+        inner.pack_start(pf, False, False, 0)
+
+        SEP_IDS = [("\n", "nl", "换行分隔"), (" ", "space", "空格分隔"),
+                   ("，", "comma", "逗号分隔"), ("", "none", "直接相连")]
+        sep_to_id = {v: i for v, i, _l in SEP_IDS}
+        id_to_sep = {i: v for v, i, _l in SEP_IDS}
+
+        def stat_text(t):
+            lines = 0 if t == "" else len(re.split(r"\r?\n", t))
+            return f"{len(t)} 字符 · {lines} 行"
+
+        def update_preview():
+            src = state["src"]
+            res = textproc.apply_pipeline(src, state["rules"])
+            err = res.get("error")
+            out = res.get("text", "")
+            state["last_result"] = (out, err)
+            buf_out.set_text("" if err else out)
+            if err:
+                l_stats.set_label("原文 " + stat_text(src))
+                l_err.set_label("⚠ " + err)
+                l_err.set_visible(True)
+                btn_copy.set_sensitive(False)
+            else:
+                note = " · 无变化" if out == src else ""
+                l_stats.set_label(f"原文 {stat_text(src)} → 结果 {stat_text(out)}{note}")
+                l_err.set_label("")
+                l_err.set_visible(False)
+                btn_copy.set_sensitive(True)
+
+        def preview_tick():
+            state["preview_timer"] = None
+            update_preview()
+            return False
+
+        def schedule_preview(*_args):
+            if state["preview_timer"]:
+                try:
+                    GLib.source_remove(state["preview_timer"])
+                except Exception:
+                    pass
+            state["preview_timer"] = GLib.timeout_add(140, preview_tick)
+
+        def refresh_quicks():
+            for key, btn in quick_btns.items():
+                active = any(isinstance(r.get("key"), str) and r.get("key") == key
+                             for r in state["rules"])
+                btn.set_label(("✓ " if active else "") + textproc.PRESETS[key]["name"])
+                ctx = btn.get_style_context()
+                if active:
+                    ctx.add_class("tp-chip-on")
+                else:
+                    ctx.remove_class("tp-chip-on")
+
+        def make_entry(text, placeholder, on_change, track):
+            e = Gtk.Entry(text=str(text or ""))
+            e.set_placeholder_text(placeholder)
+            e.connect("changed", lambda w: on_change(w.get_text()))
+            track.append(e)
+            return e
+
+        def make_check(label, active, on_toggle):
+            c = Gtk.CheckButton(label=label)
+            c.set_active(bool(active))
+            c.connect("toggled", lambda w: on_toggle(w.get_active()))
+            return c
+
+        def build_custom_fields(rule, track):
+            fb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            fb.set_margin_start(26)
+            t = rule.get("t", "replace")
+
+            if t == "replace":
+                row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+                e_find = make_entry(rule.get("find", ""),
+                                    "查找内容；勾选「用正则」后写正则，如：\\s+",
+                                    lambda v: (rule.__setitem__("find", v), schedule_preview()),
+                                    track)
+                e_repl = make_entry(rule.get("repl", ""), "替换为（留空＝删除）",
+                                    lambda v: (rule.__setitem__("repl", v), schedule_preview()),
+                                    track)
+                row1.pack_start(e_find, True, True, 0)
+                arr = Gtk.Label(label="→")
+                row1.pack_start(arr, False, False, 0)
+                row1.pack_start(e_repl, True, True, 0)
+                fb.pack_start(row1, False, False, 0)
+                row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                for field, label in (("rx", "用正则"), ("ci", "忽略大小写"), ("all", "替换全部")):
+                    c = make_check(label, rule.get(field, field != "rx"),
+                                   lambda v, f=field: (rule.__setitem__(f, v), schedule_preview()))
+                    row2.pack_start(c, False, False, 0)
+                tip = Gtk.Label(label="正则里 $1 表示第 1 个括号的内容")
+                tip.get_style_context().add_class("tp-note")
+                row2.pack_start(tip, False, False, 0)
+                fb.pack_start(row2, False, False, 0)
+
+            elif t == "extract":
+                row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+                e_find = make_entry(rule.get("find", ""),
+                                    "正则，如：https?://\\S+ 或 [\\w.-]+@[\\w.-]+",
+                                    lambda v: (rule.__setitem__("find", v), schedule_preview()),
+                                    track)
+                row1.pack_start(e_find, True, True, 0)
+                fb.pack_start(row1, False, False, 0)
+                row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                row2.pack_start(Gtk.Label(label="取第"), False, False, 0)
+                adj = Gtk.Adjustment(value=int(rule.get("group", 0)), lower=0, upper=9,
+                                     step_increment=1, page_increment=1, page_size=0)
+                spin = Gtk.SpinButton(adjustment=adj, climb_rate=1, digits=0)
+                spin.set_width_chars(2)
+                spin.set_tooltip_text("0＝整个匹配；1＝第 1 个括号，依次类推")
+                spin.connect("value-changed", lambda w: (
+                    rule.__setitem__("group", int(w.get_value())), schedule_preview()))
+                row2.pack_start(spin, False, False, 0)
+                row2.pack_start(Gtk.Label(label="个分组"), False, False, 0)
+                cb_mode = Gtk.ComboBoxText()
+                cb_mode.append("all", "提取全部匹配")
+                cb_mode.append("first", "只取第一个匹配")
+                cb_mode.set_active_id("first" if rule.get("mode") == "first" else "all")
+                cb_mode.connect("changed", lambda w: (
+                    rule.__setitem__("mode", w.get_active_id() or "all"), schedule_preview()))
+                row2.pack_start(cb_mode, False, False, 0)
+                cb_sep = Gtk.ComboBoxText()
+                for _v, sid, sname in SEP_IDS:
+                    cb_sep.append(sid, sname)
+                cb_sep.set_active_id(sep_to_id.get(rule.get("sep", "\n"), "nl"))
+                cb_sep.set_tooltip_text("多个提取结果之间的分隔方式")
+                cb_sep.connect("changed", lambda w: (
+                    rule.__setitem__("sep", id_to_sep.get(w.get_active_id(), "\n")),
+                    schedule_preview()))
+                row2.pack_start(cb_sep, False, False, 0)
+                c = make_check("去重", rule.get("dedupe", False),
+                               lambda v: (rule.__setitem__("dedupe", v), schedule_preview()))
+                row2.pack_start(c, False, False, 0)
+                fb.pack_start(row2, False, False, 0)
+
+            elif t == "lines":
+                row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                cb_op = Gtk.ComboBoxText()
+                for op, (oname, _need) in textproc.LINE_OPS.items():
+                    cb_op.append(op, oname)
+                op = rule.get("op", "dropEmpty")
+                if op not in textproc.LINE_OPS:
+                    op = "dropEmpty"
+                cb_op.set_active_id(op)
+                row1.pack_start(cb_op, False, False, 0)
+                e_arg = Gtk.Entry(text=str(rule.get("arg", "") or ""))
+                e_arg.set_no_show_all(True)
+                e_arg.connect("changed", lambda w: (
+                    rule.__setitem__("arg", w.get_text()), schedule_preview()))
+                row1.pack_start(e_arg, True, True, 0)
+                tip = Gtk.Label(label="行＝按换行切开逐行处理，再拼回去")
+                tip.get_style_context().add_class("tp-note")
+                row1.pack_start(tip, False, False, 0)
+                fb.pack_start(row1, False, False, 0)
+                track.append(e_arg)
+
+                def apply_op_ui():
+                    cur_op = rule.get("op", "dropEmpty")
+                    need = textproc.LINE_OPS.get(cur_op, ("", False))[1]
+                    e_arg.set_placeholder_text(textproc.ARG_PH.get(cur_op, ""))
+                    e_arg.set_visible(need)
+
+                def on_op_changed(w):
+                    nop = w.get_active_id() or "dropEmpty"
+                    rule["op"] = nop
+                    if nop in ("first", "last") and not str(rule.get("arg", "")).strip():
+                        rule["arg"] = "5"
+                        e_arg.set_text("5")
+                    apply_op_ui()
+                    schedule_preview()
+
+                cb_op.connect("changed", on_op_changed)
+                apply_op_ui()
+
+            else:  # preset
+                row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                cb_op = Gtk.ComboBoxText()
+                for op, oname in textproc.PRESET_OPS.items():
+                    cb_op.append(op, oname)
+                op = rule.get("op", "squeeze")
+                if op not in textproc.PRESET_OPS:
+                    op = "squeeze"
+                cb_op.set_active_id(op)
+                cb_op.connect("changed", lambda w: (
+                    rule.__setitem__("op", w.get_active_id() or "squeeze"), schedule_preview()))
+                row1.pack_start(cb_op, False, False, 0)
+                fb.pack_start(row1, False, False, 0)
+            return fb
+
+        def move_rule(idx, delta):
+            j = idx + delta
+            if 0 <= idx < len(state["rules"]) and 0 <= j < len(state["rules"]):
+                state["rules"][idx], state["rules"][j] = state["rules"][j], state["rules"][idx]
+                rebuild_recipe()
+                schedule_preview()
+
+        def del_rule(idx):
+            if 0 <= idx < len(state["rules"]):
+                state["rules"].pop(idx)
+                rebuild_recipe()
+                refresh_quicks()
+                schedule_preview()
+
+        def rebuild_recipe():
+            for ch in list(recipe_box.get_children()):
+                recipe_box.remove(ch)
+            state["row_first"] = {}
+            if not state["rules"]:
+                empty = Gtk.Label(label="配方还是空的：点上面 4 个常用处理，或从「＋ 添加处理…」里选一个")
+                empty.set_halign(Gtk.Align.START)
+                empty.get_style_context().add_class("tp-note")
+                recipe_box.pack_start(empty, False, False, 0)
+                empty.show()
+                return
+            for idx, rule in enumerate(state["rules"]):
+                row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+                head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+
+                chk = Gtk.CheckButton()
+                chk.set_active(bool(rule.get("on", True)))
+                chk.set_tooltip_text("启用这一步")
+
+                def on_toggle(c, r=rule, box=row):
+                    r["on"] = c.get_active()
+                    ctx = box.get_style_context()
+                    if r["on"]:
+                        ctx.remove_class("tp-rule-off")
+                    else:
+                        ctx.add_class("tp-rule-off")
+                    schedule_preview()
+
+                chk.connect("toggled", on_toggle)
+                head.pack_start(chk, False, False, 0)
+                num = Gtk.Label(label=f"{idx + 1}.")
+                num.get_style_context().add_class("seq-num")
+                head.pack_start(num, False, False, 0)
+
+                key = rule.get("key")
+                is_preset = isinstance(key, str) and key in textproc.PRESETS
+                if is_preset:
+                    p = textproc.PRESETS[key]
+                    title = Gtk.Label(label=p["name"])
+                    title.get_style_context().add_class("tp-title")
+                    head.pack_start(title, False, False, 0)
+                    if p.get("desc"):
+                        desc = Gtk.Label(label=p["desc"])
+                        desc.get_style_context().add_class("tp-desc")
+                        desc.set_ellipsize(Pango.EllipsizeMode.END)
+                        head.pack_start(desc, False, False, 0)
+                else:
+                    cb_t = Gtk.ComboBoxText()
+                    for tid, tname in textproc.TYPES:
+                        cb_t.append(tid, tname)
+                    cur_t = rule.get("t", "replace")
+                    if cur_t not in dict(textproc.TYPES):
+                        cur_t = "replace"
+                    cb_t.set_active_id(cur_t)
+                    cb_t.set_tooltip_text("自定义规则的类型，可切换")
+
+                    def on_type(cb, r=rule, i=idx):
+                        nt = cb.get_active_id()
+                        if not nt or nt == r.get("t"):
+                            return
+                        nr = textproc.new_rule(nt)
+                        nr["on"] = r.get("on", True)
+                        state["rules"][i] = nr
+                        rebuild_recipe()
+                        schedule_preview()
+
+                    cb_t.connect("changed", on_type)
+                    head.pack_start(cb_t, False, False, 0)
+                    d = Gtk.Label(label="自定义")
+                    d.get_style_context().add_class("tp-desc")
+                    head.pack_start(d, False, False, 0)
+
+                sp = Gtk.Box()
+                head.pack_start(sp, True, True, 0)
+
+                b_up = Gtk.Button(label="↑")
+                b_up.set_relief(Gtk.ReliefStyle.NONE)
+                b_up.set_tooltip_text("上移")
+                b_up.set_sensitive(idx > 0)
+                b_up.connect("clicked", lambda _b, i=idx: move_rule(i, -1))
+                head.pack_start(b_up, False, False, 0)
+                b_dn = Gtk.Button(label="↓")
+                b_dn.set_relief(Gtk.ReliefStyle.NONE)
+                b_dn.set_tooltip_text("下移")
+                b_dn.set_sensitive(idx < len(state["rules"]) - 1)
+                b_dn.connect("clicked", lambda _b, i=idx: move_rule(i, 1))
+                head.pack_start(b_dn, False, False, 0)
+                b_del = Gtk.Button(label="✕")
+                b_del.set_relief(Gtk.ReliefStyle.NONE)
+                b_del.set_tooltip_text("移除这一步")
+                b_del.connect("clicked", lambda _b, i=idx: del_rule(i))
+                head.pack_start(b_del, False, False, 0)
+                row.pack_start(head, False, False, 0)
+
+                track = []
+                if is_preset:
+                    p = textproc.PRESETS[key]
+                    if p.get("argPh"):
+                        prm = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                        prm.set_margin_start(26)
+                        e_arg = Gtk.Entry(text=str(rule.get("arg", "") or ""))
+                        e_arg.set_placeholder_text(p["argPh"])
+                        e_arg.connect("changed", lambda w, r=rule: (
+                            r.__setitem__("arg", w.get_text()), schedule_preview()))
+                        prm.pack_start(e_arg, True, True, 0)
+                        track.append(e_arg)
+                        row.pack_start(prm, False, False, 0)
+                else:
+                    row.pack_start(build_custom_fields(rule, track), False, False, 0)
+
+                row.show_all()
+                if track:
+                    state["row_first"][idx] = track[0]
+                recipe_box.pack_start(row, False, False, 0)
+                row.show()
+
+            if state["focus_last"]:
+                state["focus_last"] = False
+                entry = state["row_first"].get(len(state["rules"]) - 1)
+                if entry is not None:
+                    GLib.idle_add(lambda e=entry: (e.grab_focus(), False)[1])
+
+        def add_preset(key):
+            state["rules"].append(textproc.preset_rule(key))
+            rebuild_recipe()
+            refresh_quicks()
+            schedule_preview()
+            popover.popdown()
+
+        def add_custom(tid):
+            state["rules"].append(textproc.new_rule(tid))
+            state["focus_last"] = True
+            rebuild_recipe()
+            refresh_quicks()
+            schedule_preview()
+            popover.popdown()
+
+        def on_quick(key):
+            if any(isinstance(r.get("key"), str) and r.get("key") == key
+                   for r in state["rules"]):
+                state["rules"] = [r for r in state["rules"] if r.get("key") != key]
+            else:
+                state["rules"].append(textproc.preset_rule(key))
+            rebuild_recipe()
+            refresh_quicks()
+            schedule_preview()
+
+        def on_src_changed(_buf):
+            if state["building"]:
+                return
+            state["src"] = buf_src.get_text(buf_src.get_start_iter(),
+                                            buf_src.get_end_iter(), False)
+            schedule_preview()
+
+        def on_read(_b):
+            btn_read.set_sensitive(False)
+            l_err.set_label("正在读取当前选区 / 剪贴板…")
+            l_err.set_visible(True)
+            q = queue.Queue()
+            threading.Thread(target=lambda: q.put(read_selection_or_clipboard_raw()),
+                             daemon=True).start()
+
+            def poll():
+                try:
+                    txt = q.get_nowait()
+                except queue.Empty:
+                    return True
+                btn_read.set_sensitive(True)
+                if txt:
+                    state["building"] = True
+                    buf_src.set_text(txt)
+                    state["building"] = False
+                    state["src"] = txt
+                    l_err.set_label("")
+                    l_err.set_visible(False)
+                    update_preview()
+                else:
+                    l_err.set_label("没有读到文字：请先在别的程序里选中文字或复制内容，再点读取")
+                    l_err.set_visible(True)
+                return False
+
+            GLib.timeout_add(80, poll)
+
+        def on_copy_result(_b):
+            out, err = state.get("last_result", ("", None))
+            if err:
+                return
+            if set_clipboard_text(out):
+                l_err.set_label("")
+                l_err.set_visible(False)
+                l_stats.set_label(f"已把结果写入剪贴板 · {stat_text(out)}")
+            else:
+                l_err.set_label("写入剪贴板失败：请确认已安装 xclip")
+                l_err.set_visible(True)
+
+        buf_src.connect("changed", on_src_changed)
+        btn_read.connect("clicked", on_read)
+        btn_copy.connect("clicked", on_copy_result)
+
+        state["building"] = True
+        buf_src.set_text(textproc.SAMPLE_TEXT)
+        state["building"] = False
+        rebuild_recipe()
+        refresh_quicks()
+        update_preview()
+
+        def get_state():
+            rules = []
+            for r in state["rules"]:
+                try:
+                    rules.append(textproc.normalize_rule(r))
+                except ValueError:
+                    continue
+            return {
+                "rules": rules,
+                "output": combo_out.get_active_id() or "paste",
+                "keep": bool(chk_keep.get_active()),
+            }
+
+        return frame, get_state
+
     def _tile_dialog(self, tile, slot=None):
         dlg = Gtk.Dialog(title="编辑块" if tile else "添加块", transient_for=self, modal=True)
         dlg.set_default_size(480, 560)
@@ -4252,9 +5040,12 @@ class OneTapPanel(Gtk.Window):
         sync_icon_button()
 
         # 按键序列编辑器展开时才调高对话框；图标图库改为非模态浮层，不撑高对话框
-        expanded = {"keys": False}
+        expanded = {"keys": False, "type": "command"}
         def sync_dialog_size():
-            if expanded["keys"]:
+            if expanded["type"] == "textproc":
+                dlg.resize(640, 740)
+                scroller.set_max_content_height(720)
+            elif expanded["keys"]:
                 dlg.resize(540, 880)
                 scroller.set_max_content_height(1100)
             else:
@@ -4385,7 +5176,8 @@ class OneTapPanel(Gtk.Window):
         combo = Gtk.ComboBoxText()
         for key, desc in [("command", "启动软件 / 运行命令"),
                           ("keys", "模拟按键序列"),
-                          ("url", "打开网址")]:
+                          ("url", "打开网址"),
+                          ("textproc", "文本处理（规则流水线）")]:
             combo.append(key, desc)
         combo.set_active_id((tile or {}).get("type", "command"))
         row.pack_start(combo, True, True, 0)
@@ -4660,22 +5452,31 @@ class OneTapPanel(Gtk.Window):
         btn_html.connect("clicked", on_browse_html)
         btn_favicon.connect("clicked", on_get_favicon)
 
+        tp_frame, get_tp_state = self._textproc_editor(box, tile)
+        box.pack_start(tp_frame, False, False, 0)
+
         keys_frame, get_keys_value = self._keys_editor(
             dlg, box, (tile or {}).get("value", ""),
             on_toggle=lambda is_open: (expanded.__setitem__("keys", is_open), sync_dialog_size()))
 
         def sync_type():
             cur = combo.get_active_id()
+            expanded["type"] = cur or "command"
             is_keys = cur == "keys"
             is_url = cur == "url"
-            value_row.set_visible(not is_keys and not is_url)
+            is_tp = cur == "textproc"
+            value_row.set_visible(not is_keys and not is_url and not is_tp)
             keys_frame.set_visible(is_keys)
             url_box.set_visible(is_url)
+            tp_frame.set_visible(is_tp)
             if is_keys:
                 # 切到按键类型时显式展开所有子控件，避免隐藏后重新显示时内容不出现
                 keys_frame.show_all()
             if is_url and tile is None and e_icon.get_text().strip() == initial_icon:
                 e_icon.set_text("fa:link")  # 新建网址块，图标按钮即时预览链接图标
+            if is_tp and tile is None and e_icon.get_text().strip() == initial_icon:
+                e_icon.set_text("fa:broom")  # 新建文本处理块，默认用清理图标
+            sync_dialog_size()
 
         combo.connect("changed", lambda _c: sync_type())
 
@@ -4695,9 +5496,14 @@ class OneTapPanel(Gtk.Window):
         def collect_tile():
             """把当前表单内容收集成块 dict（保存与导出共用）。"""
             kind = combo.get_active_id() or "command"
-            value = (get_keys_value() if kind == "keys"
-                     else normalize_url(e_url.get_text()) if kind == "url"
-                     else e_value.get_text().strip())
+            if kind == "keys":
+                value = get_keys_value()
+            elif kind == "url":
+                value = normalize_url(e_url.get_text())
+            elif kind == "textproc":
+                value = ""
+            else:
+                value = e_value.get_text().strip()
             icon_val = e_icon.get_text().strip()
             if kind == "url" and icon_val == initial_icon:
                 icon_val = "fa:link"  # 打开网址默认用链接图标，除非用户已自选
@@ -4714,6 +5520,11 @@ class OneTapPanel(Gtk.Window):
                 t["browser"] = combo_browser.get_active_id() or "default"
                 t["window_mode"] = combo_win.get_active_id() or "normal"
                 t["sel_mode"] = combo_sel.get_active_id() or "none"
+            if kind == "textproc":
+                tp_state = get_tp_state()
+                t["rules"] = tp_state.get("rules", [])
+                t["output"] = tp_state.get("output", "paste")
+                t["keep"] = bool(tp_state.get("keep", True))
             acts = get_actions()
             if acts:
                 t["actions"] = acts
