@@ -35,6 +35,7 @@ h1{font-size:28px;margin:0 0 6px;letter-spacing:-.02em}
 .dl{font-size:12px;font-weight:600;color:#fff;background:#2563eb;text-decoration:none;padding:6px 12px;border-radius:8px;white-space:nowrap}
 .dl:hover{background:#1d4ed8}
 footer{margin-top:44px;font-size:12px;color:#94a3b8;text-align:center}
+footer a{color:#64748b}
 </style>
 </head>
 <body>
@@ -44,7 +45,8 @@ footer{margin-top:44px;font-size:12px;color:#94a3b8;text-align:center}
 <p class="lead">OneTap 面板本身是纯容器，安装时不带任何功能块。在这里按需下载功能块，拖入面板或点「＋ → 导入功能块」即可使用。</p>
 <div class="install">
 <h3>先安装面板核心（只装容器，不含功能块）</h3>
-<code>bash core/install.sh</code>　或　<code>bash core/install.sh --autostart</code>（开机自启）
+<code>git clone https://github.com/AaronJP/onetap.git &amp;&amp; cd onetap</code><br>
+<code>bash install.sh</code>　或　<code>bash install.sh --autostart</code>（开机自启）
 <div class="steps">
 <div class="step"><b>1 · 下载</b>点下方任意功能块的「下载 .onetap.json」</div>
 <div class="step"><b>2 · 导入</b>把文件直接拖到 OneTap 面板，或点标题栏「＋ → 导入功能块」</div>
@@ -151,7 +153,7 @@ footer{margin-top:44px;font-size:12px;color:#94a3b8;text-align:center}
   <div class="files">随附：zh_clean_icon.py、zh_conv_tables.py</div>
   <div class="foot"><span class="badge script">含 2 个脚本 · 自动安装</span><a class="dl" href="blocks/zh-clean/繁简标点整理.onetap.json" download>下载 .onetap.json</a></div>
 </div></div>
-<footer>OneTap · 面板与功能块完全分离 · 全部功能块为本地文件，不联网、不上传文本</footer>
+<footer>OneTap · <a href="https://github.com/AaronJP/onetap">GitHub 仓库</a> · 面板与功能块完全分离 · 全部功能块为本地文件，不联网、不上传文本</footer>
 </div>
 </body>
 </html>
