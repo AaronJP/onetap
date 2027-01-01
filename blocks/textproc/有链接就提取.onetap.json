@@ -1,0 +1,49 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "有链接就提取",
+    "icon": "🔀",
+    "type": "textproc",
+    "value": "",
+    "hint": "有 http 就整理成链接列表；没有链接就保留原文并加一句说明",
+    "shortcut": "",
+    "notify": false,
+    "rules": [
+      {
+        "t": "if",
+        "on": true,
+        "cond": {"type": "contains", "arg": "http"},
+        "then": [
+          {
+            "t": "extract",
+            "on": true,
+            "find": "https?:\\/\\/[^\\s，。；、）)】\\]>\\\"']+",
+            "group": 0,
+            "mode": "all",
+            "sep": "\n",
+            "dedupe": true,
+            "key": "extractLinks"
+          },
+          {
+            "t": "lines",
+            "on": true,
+            "op": "prefix",
+            "arg": "- ",
+            "key": "prefix"
+          }
+        ],
+        "else": [
+          {
+            "t": "template",
+            "on": true,
+            "tpl": "（这段文字里没有链接，原文如下）\n{input}"
+          }
+        ]
+      }
+    ],
+    "output": "paste",
+    "keep": true
+  }
+}

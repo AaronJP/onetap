@@ -152,7 +152,7 @@ footer a{color:#64748b}
   
   <div class="files">随附：zh_clean_icon.py、zh_conv_tables.py</div>
   <div class="foot"><span class="badge script">含 2 个脚本 · 自动安装</span><a class="dl" href="blocks/zh-clean/繁简标点整理.onetap.json" download>下载 .onetap.json</a></div>
-</div></div><h2 class="cat">文本处理<span>规则流水线 · 纯数据块，无需脚本，导入后可继续加步骤</span></h2><div class="grid"><div class="card">
+</div></div><h2 class="cat">文本处理<span>P0 规则流水线 + P1 模板 / 条件 / 分支 · 纯数据块，导入后可继续加步骤</span></h2><div class="grid"><div class="card">
   <div class="top"><div class="ico">🧹</div>
     <div><div class="nm">文本整理</div><div class="tp">文本处理</div></div></div>
   <div class="hint">整理选中文字：每行去首尾空白 → 压缩连续空格 → 删除空行</div>
@@ -164,6 +164,24 @@ footer a{color:#64748b}
   <div class="hint">把选中文字里的所有网址提取到剪贴板（自动去重）；再粘贴即可</div>
   <div class="meta">配方 1 步 · 输出只写剪贴板</div>
   <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/textproc/提取链接.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">📝</div>
+    <div><div class="nm">链接成稿</div><div class="tp">文本处理 · P1 模板</div></div></div>
+  <div class="hint">提取网址 → 加「- 」前缀 → 用模板套成列表，追加到原文末尾</div>
+  <div class="meta">配方 3 步 · 占位符 {lines} / {date} · 追加输出</div>
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/textproc/链接成稿.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">🔁</div>
+    <div><div class="nm">术语统一</div><div class="tp">文本处理 · P1 对照表</div></div></div>
+  <div class="hint">按对照表批量替换术语（忽略大小写）；文字为空时自动跳过</div>
+  <div class="meta">配方 1 步 · 字面替换表 4 组 + 条件开关</div>
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/textproc/术语统一.onetap.json" download>下载 .onetap.json</a></div>
+</div><div class="card">
+  <div class="top"><div class="ico">🔀</div>
+    <div><div class="nm">有链接就提取</div><div class="tp">文本处理 · P1 分支</div></div></div>
+  <div class="hint">有 http 就整理成链接列表；没有链接就保留原文并加一句说明</div>
+  <div class="meta">一层如果 / 否则 · 否则分支用 {input}</div>
+  <div class="foot"><span class="badge pure">单文件 · 拖入即用</span><a class="dl" href="blocks/textproc/有链接就提取.onetap.json" download>下载 .onetap.json</a></div>
 </div></div>
 <footer>OneTap · <a href="https://github.com/AaronJP/onetap">GitHub 仓库</a> · 面板与功能块完全分离 · 全部功能块为本地文件，不联网、不上传文本</footer>
 </div>

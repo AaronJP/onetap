@@ -798,7 +798,7 @@ def normalize_imported_block(data):
         if not rules:
             raise ValueError("文本处理块至少需要一个处理步骤")
         out["rules"] = rules
-        out["output"] = "copy" if raw.get("output") == "copy" else "paste"
+        out["output"] = raw.get("output") if raw.get("output") in ("paste", "append", "copy") else "paste"
         out["keep"] = bool(raw.get("keep", True))
     return out
 
@@ -1907,6 +1907,20 @@ class OneTapPanel(Gtk.Window):
         .tp-err { color: #c0392b; font-size: 11px; }
         .tp-preview { font-family: monospace; font-size: 11px; }
         .tp-rule-off { opacity: 0.55; }
+        .tp-cond { padding: 0 8px; min-height: 18px; font-size: 11px; }
+        .tp-cond.tp-cond-on { background: rgba(47,111,208,0.16); font-weight: bold;
+                              border-color: rgba(47,111,208,0.55); }
+        .tp-badge { font-size: 9px; padding: 0 6px; border-radius: 8px; min-height: 0; }
+        .tp-st-run { color: #1c7c46; background: rgba(76,159,112,0.18); }
+        .tp-st-skip { color: #9a6408; background: rgba(200,150,40,0.18); }
+        .tp-st-off { color: #7b8b9c; background: rgba(130,140,150,0.16); }
+        .tp-st-err { color: #b03a2e; background: rgba(192,57,43,0.16); }
+        .tp-st-then { color: #1d4f9c; background: rgba(47,111,208,0.16); }
+        .tp-st-else { color: #6b3fa0; background: rgba(140,90,200,0.18); }
+        .tp-st-untaken { color: #9aa8b6; background: rgba(150,160,170,0.12); }
+        .tp-branch { padding: 4px 6px 5px 6px; border-radius: 6px;
+                     border: 1px solid rgba(120,140,160,0.28); }
+        .tp-branch-title { font-size: 10px; font-weight: bold; opacity: 0.8; }
         """
         provider = Gtk.CssProvider()
         provider.load_from_data(css)
@@ -2464,14 +2478,18 @@ class OneTapPanel(Gtk.Window):
                     GLib.idle_add(self.notify, f"{name} · {res['error']}")
                     return
                 out = res["text"]
-                if keep and out == text:
+                if output == "append":
+                    final = text if out == "" else text + "\n" + out
+                else:
+                    final = out
+                if keep and final == text:
                     if want_notify:
                         GLib.idle_add(self.notify, f"{name}：文字没有变化，未改动剪贴板")
                     return
-                if not set_clipboard_text(out):
+                if not set_clipboard_text(final):
                     GLib.idle_add(self.notify, "写入剪贴板失败：请确认已安装 xclip")
                     return
-                if output == "paste":
+                if output in ("paste", "append"):
                     time.sleep(0.06)
                     target = wid or selection_owner_window()
                     if target:
@@ -2985,6 +3003,8 @@ class OneTapPanel(Gtk.Window):
             val_row_label = "处理步骤：" + val
             if block.get("output") == "copy":
                 val_row_label += "（只写回剪贴板）"
+            elif block.get("output") == "append":
+                val_row_label += "（追加到原文末尾）"
         else:
             if len(val) > 72:
                 val = val[:69] + "…"
@@ -4359,9 +4379,9 @@ class OneTapPanel(Gtk.Window):
         return get_actions
 
     def _textproc_editor(self, box, initial_tile=None):
-        """文本处理块编辑区（方案 B：4 个高频快捷 + 分组下拉添加 + 配方列表 + 实时预览）。
+        """文本处理块编辑区（方案 B + P1：模板 / 条件开关 / 一层如果否则 / 对照表 / 追加输出）。
 
-        返回 (frame, get_state)；get_state() -> {"rules": [...], "output": "paste|copy", "keep": bool}。
+        返回 (frame, get_state)；get_state() -> {"rules": [...], "output": "paste|append|copy", "keep": bool}。
         """
         if textproc is None:
             frame = Gtk.Frame(label="文本处理")
@@ -4392,13 +4412,73 @@ class OneTapPanel(Gtk.Window):
             "building": False,
             "preview_timer": None,
             "last_result": ("", None),
-            "focus_last": False,
+            "cond_open": set(),
+            "cond_chips": {},
+            "badges": {},
             "row_first": {},
+            "focus_id": None,
         }
-        if state["output"] not in ("paste", "copy"):
+        if state["output"] not in ("paste", "append", "copy"):
             state["output"] = "paste"
 
-        info = Gtk.Label(label="输入：选中文字优先，没有选中则读取剪贴板；输出写回剪贴板，并按下面方式粘贴。")
+        def build_add_popover(on_preset, on_custom, allow_if=True):
+            popover = Gtk.Popover()
+            pop_scroll = Gtk.ScrolledWindow()
+            pop_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            pop_scroll.set_min_content_width(290)
+            pop_scroll.set_max_content_height(380)
+            pop_scroll.set_min_content_height(140)
+            pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            pop_box.set_border_width(8)
+            for grp in textproc.PALETTE_GROUPS:
+                gl = Gtk.Label(label=grp["name"])
+                gl.set_halign(Gtk.Align.START)
+                gl.get_style_context().add_class("tp-title")
+                gl.set_margin_top(4)
+                pop_box.pack_start(gl, False, False, 0)
+                for key in grp["keys"]:
+                    p = textproc.PRESETS[key]
+                    b = Gtk.Button(label="  " + p["name"])
+                    b.set_relief(Gtk.ReliefStyle.NONE)
+                    b.set_halign(Gtk.Align.FILL)
+                    tip = p.get("desc", "")
+                    if p.get("argPh"):
+                        tip = (tip + "；" if tip else "") + "加入后可填写参数"
+                    b.set_tooltip_text(tip)
+                    b.connect("clicked", lambda _b, k=key: (on_preset(k), popover.popdown()))
+                    pop_box.pack_start(b, False, False, 0)
+            gl = Gtk.Label(label="自定义规则（自己写条件 / 正则）")
+            gl.set_halign(Gtk.Align.START)
+            gl.get_style_context().add_class("tp-title")
+            gl.set_margin_top(8)
+            pop_box.pack_start(gl, False, False, 0)
+            for tid, tname in textproc.TYPES:
+                b = Gtk.Button(label="  " + tname)
+                b.set_relief(Gtk.ReliefStyle.NONE)
+                b.set_halign(Gtk.Align.FILL)
+                b.connect("clicked", lambda _b, t=tid: (on_custom(t), popover.popdown()))
+                pop_box.pack_start(b, False, False, 0)
+            gl = Gtk.Label(label="P1 新增（模板 / 对照表 / 分支）")
+            gl.set_halign(Gtk.Align.START)
+            gl.get_style_context().add_class("tp-title")
+            gl.set_margin_top(8)
+            pop_box.pack_start(gl, False, False, 0)
+            for tid, tname in textproc.P1_TYPES:
+                if tid == "if" and not allow_if:
+                    continue
+                b = Gtk.Button(label="  " + tname)
+                b.set_relief(Gtk.ReliefStyle.NONE)
+                b.set_halign(Gtk.Align.FILL)
+                b.connect("clicked", lambda _b, t=tid: (on_custom(t), popover.popdown()))
+                pop_box.pack_start(b, False, False, 0)
+            pop_scroll.add(pop_box)
+            popover.add(pop_scroll)
+            pop_box.show_all()
+            return popover
+
+
+        info = Gtk.Label(label="输入：选中文字优先，没有选中则读取剪贴板；输出写回剪贴板，并按下面方式粘贴。"
+                               "条件不满足的步骤会自动跳过，步骤右侧徽标显示本次是否执行。")
         info.set_halign(Gtk.Align.START)
         info.set_line_wrap(True)
         info.get_style_context().add_class("tp-note")
@@ -4408,6 +4488,7 @@ class OneTapPanel(Gtk.Window):
         out_row.pack_start(Gtk.Label(label="输出", width_chars=4), False, False, 0)
         combo_out = Gtk.ComboBoxText()
         combo_out.append("paste", "直接替换选中的文字（写回剪贴板并粘贴）")
+        combo_out.append("append", "追加到选中文字末尾（保留原文，结果另起一行）")
         combo_out.append("copy", "只写回剪贴板，不自动粘贴")
         combo_out.set_active_id(state["output"])
         if combo_out.get_active() < 0:
@@ -4439,52 +4520,15 @@ class OneTapPanel(Gtk.Window):
         lbl_pick.get_style_context().add_class("tp-note")
         pick_row.pack_start(lbl_pick, False, False, 0)
         mb_pick = Gtk.MenuButton(label="＋ 添加处理…")
-        mb_pick.set_tooltip_text("按用途分组列出全部预设与自定义规则，选中即加入配方")
-        popover = Gtk.Popover()
-        pop_scroll = Gtk.ScrolledWindow()
-        pop_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        pop_scroll.set_min_content_width(300)
-        pop_scroll.set_max_content_height(360)
-        pop_scroll.set_min_content_height(160)
-        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        pop_box.set_border_width(8)
-        for grp in textproc.PALETTE_GROUPS:
-            gl = Gtk.Label(label=grp["name"])
-            gl.set_halign(Gtk.Align.START)
-            gl.get_style_context().add_class("tp-title")
-            gl.set_margin_top(4)
-            pop_box.pack_start(gl, False, False, 0)
-            for key in grp["keys"]:
-                p = textproc.PRESETS[key]
-                b = Gtk.Button(label="  " + p["name"])
-                b.set_relief(Gtk.ReliefStyle.NONE)
-                b.set_halign(Gtk.Align.FILL)
-                tip = p.get("desc", "")
-                if p.get("argPh"):
-                    tip = (tip + "；" if tip else "") + "加入后可填写参数"
-                b.set_tooltip_text(tip)
-                b.connect("clicked", lambda _b, k=key: add_preset(k))
-                pop_box.pack_start(b, False, False, 0)
-        gl = Gtk.Label(label="自定义规则（自己写条件 / 正则）")
-        gl.set_halign(Gtk.Align.START)
-        gl.get_style_context().add_class("tp-title")
-        gl.set_margin_top(8)
-        pop_box.pack_start(gl, False, False, 0)
-        for tid, tname in textproc.TYPES:
-            b = Gtk.Button(label="  " + tname)
-            b.set_relief(Gtk.ReliefStyle.NONE)
-            b.set_halign(Gtk.Align.FILL)
-            b.connect("clicked", lambda _b, t=tid: add_custom(t))
-            pop_box.pack_start(b, False, False, 0)
-        pop_scroll.add(pop_box)
-        popover.add(pop_scroll)
-        mb_pick.set_popover(popover)
+        mb_pick.set_tooltip_text("按用途分组列出全部预设、自定义规则与 P1 新增（模板 / 对照表 / 分支），选中即加入配方")
+        mb_pick.set_popover(build_add_popover(
+            lambda k: add_preset(k), lambda t: add_custom(t), allow_if=True))
         pick_row.pack_start(mb_pick, False, False, 0)
         add_box.pack_start(pick_row, False, False, 0)
         inner.pack_start(add_box, False, False, 0)
 
         # ---- 我的配方 ----
-        rf = Gtk.Frame(label="我的配方（按顺序从上到下执行；取消勾选可临时停用某一步）")
+        rf = Gtk.Frame(label="我的配方（按顺序从上到下执行；每步右侧可点「总是」设条件，取消勾选可临时停用）")
         rf.set_shadow_type(Gtk.ShadowType.ETCHED_IN)
         rinner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         rinner.set_border_width(6)
@@ -4517,10 +4561,34 @@ class OneTapPanel(Gtk.Window):
         cols = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         cols.set_homogeneous(True)
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        left_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         l_src = Gtk.Label(label="原文（可编辑，或读取当前选区）")
         l_src.set_halign(Gtk.Align.START)
         l_src.get_style_context().add_class("tp-note")
-        left.pack_start(l_src, False, False, 0)
+        left_head.pack_start(l_src, False, False, 0)
+        left_head.pack_start(Gtk.Box(), True, True, 0)
+        combo_sample = Gtk.ComboBoxText()
+        combo_sample.append("", "填入示例…")
+        for si, (sname, _stext) in enumerate(textproc.SAMPLES):
+            combo_sample.append(str(si), sname)
+        combo_sample.set_active_id("")
+        combo_sample.set_tooltip_text("把示例原文填进左侧原文框，方便试条件、模板与分支")
+
+        def on_sample_changed(cb):
+            sid = cb.get_active_id()
+            if not sid:
+                return
+            text = textproc.SAMPLES[int(sid)][1]
+            state["building"] = True
+            buf_src.set_text(text)
+            state["building"] = False
+            state["src"] = text
+            cb.set_active_id("")
+            update_preview()
+
+        combo_sample.connect("changed", on_sample_changed)
+        left_head.pack_start(combo_sample, False, False, 0)
+        left.pack_start(left_head, False, False, 0)
         sv_src = Gtk.ScrolledWindow()
         sv_src.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         sv_src.set_min_content_height(68)
@@ -4570,24 +4638,91 @@ class OneTapPanel(Gtk.Window):
         sep_to_id = {v: i for v, i, _l in SEP_IDS}
         id_to_sep = {i: v for v, i, _l in SEP_IDS}
 
+        def note_label(text):
+            l = Gtk.Label(label=text)
+            l.set_halign(Gtk.Align.START)
+            l.get_style_context().add_class("tp-note")
+            return l
+
         def stat_text(t):
             lines = 0 if t == "" else len(re.split(r"\r?\n", t))
             return f"{len(t)} 字符 · {lines} 行"
+
+        BADGE_STYLES = ("tp-st-run", "tp-st-skip", "tp-st-off", "tp-st-err",
+                        "tp-st-then", "tp-st-else", "tp-st-untaken")
+        TRACE_BADGES = {
+            "run": ("执行", "tp-st-run", "条件成立，这一步执行了"),
+            "skip": ("条件不满足", "tp-st-skip", "执行条件不成立，这一步被跳过"),
+            "off": ("已停用", "tp-st-off", "这一步被取消勾选"),
+            "error": ("出错", "tp-st-err", "这一步执行出错"),
+            "then": ("走「然后」", "tp-st-then", "如果条件成立，走「然后」分支"),
+            "else": ("走「否则」", "tp-st-else", "如果条件不成立，走「否则」分支"),
+            "untaken": ("未走", "tp-st-untaken", "本次没有走这个分支"),
+        }
+
+        def set_badge(rule, status):
+            lbl = state["badges"].get(id(rule))
+            if lbl is None:
+                return
+            ctx = lbl.get_style_context()
+            for cls in BADGE_STYLES:
+                ctx.remove_class(cls)
+            info = TRACE_BADGES.get(status)
+            if info:
+                lbl.set_label(info[0])
+                ctx.add_class(info[1])
+                lbl.set_tooltip_text(info[2])
+                lbl.set_visible(True)
+            else:
+                lbl.set_label("")
+                lbl.set_tooltip_text(None)
+                lbl.set_visible(False)
+
+        def update_badges(rules, trace):
+            for i, rule in enumerate(rules):
+                entry = trace[i] if i < len(trace) else None
+                status = entry.get("status") if isinstance(entry, dict) else None
+                set_badge(rule, status)
+                if rule.get("t") == "if":
+                    for bk in ("then", "else"):
+                        subs = rule.get(bk) or []
+                        if status in ("then", "else"):
+                            if bk == status:
+                                update_badges(subs, entry.get(bk + "_trace") or [])
+                            else:
+                                for sub in subs:
+                                    set_badge(sub, "untaken")
+                        else:
+                            for sub in subs:
+                                set_badge(sub, None)
+
+        def exec_count(rules, trace):
+            done = 0
+            for i in range(min(len(rules), len(trace))):
+                e = trace[i]
+                if isinstance(e, dict) and e.get("status") in ("run", "then", "else"):
+                    done += 1
+            return done, len(rules)
 
         def update_preview():
             src = state["src"]
             res = textproc.apply_pipeline(src, state["rules"])
             err = res.get("error")
             out = res.get("text", "")
+            trace = res.get("trace") or []
             state["last_result"] = (out, err)
+            update_badges(state["rules"], trace)
             buf_out.set_text("" if err else out)
             if err:
+                l_out.set_label("结果（实时预览）")
                 l_stats.set_label("原文 " + stat_text(src))
                 l_err.set_label("⚠ " + err)
                 l_err.set_visible(True)
                 btn_copy.set_sensitive(False)
             else:
                 note = " · 无变化" if out == src else ""
+                done, total = exec_count(state["rules"], trace)
+                l_out.set_label("结果（实时预览）" + (f" · 执行 {done}/{total} 步" if total else ""))
                 l_stats.set_label(f"原文 {stat_text(src)} → 结果 {stat_text(out)}{note}")
                 l_err.set_label("")
                 l_err.set_visible(False)
@@ -4617,11 +4752,12 @@ class OneTapPanel(Gtk.Window):
                 else:
                     ctx.remove_class("tp-chip-on")
 
-        def make_entry(text, placeholder, on_change, track):
+        def make_entry(text, placeholder, on_change, track=None):
             e = Gtk.Entry(text=str(text or ""))
             e.set_placeholder_text(placeholder)
             e.connect("changed", lambda w: on_change(w.get_text()))
-            track.append(e)
+            if track is not None:
+                track.append(e)
             return e
 
         def make_check(label, active, on_toggle):
@@ -4630,9 +4766,105 @@ class OneTapPanel(Gtk.Window):
             c.connect("toggled", lambda w: on_toggle(w.get_active()))
             return c
 
-        def build_custom_fields(rule, track):
+        def build_cond_editor(rule, is_if, track=None):
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            lbl = Gtk.Label(label="如果" if is_if else "执行条件")
+            lbl.get_style_context().add_class("tp-note")
+            box.pack_start(lbl, False, False, 0)
+            cb = Gtk.ComboBoxText()
+            types = textproc.IF_COND_TYPES if is_if else textproc.COND_TYPES
+            for cid, cname in types:
+                cb.append(cid, cname)
+            cur = rule.get("cond")
+            cur_type = cur.get("type") if isinstance(cur, dict) else None
+            if is_if:
+                if cur_type not in dict(textproc.IF_COND_TYPES):
+                    cur_type = "contains"
+                    rule["cond"] = {"type": "contains", "arg": ""}
+            else:
+                if not cur_type:
+                    cur_type = "always"
+            cb.set_active_id(cur_type)
+
+            def on_type(w, r=rule):
+                nt = w.get_active_id()
+                if not nt:
+                    return
+                if nt == "always":
+                    r.pop("cond", None)
+                    state["cond_open"].discard(id(r))
+                    rebuild_recipe()
+                    schedule_preview()
+                    return
+                old = r.get("cond") if isinstance(r.get("cond"), dict) else {}
+                arg = str(old.get("arg", "") or "")
+                if nt in ("longer", "linesOver") and not arg.strip().isdigit():
+                    arg = "100"
+                elif nt not in textproc.COND_ARG:
+                    arg = ""
+                r["cond"] = {"type": nt, "arg": arg}
+                rebuild_recipe()
+                schedule_preview()
+
+            cb.connect("changed", on_type)
+            box.pack_start(cb, False, False, 0)
+            cond = rule.get("cond") if isinstance(rule.get("cond"), dict) else {"type": cur_type, "arg": ""}
+            if cond.get("type") in textproc.COND_ARG:
+                e_arg = Gtk.Entry(text=str(cond.get("arg", "") or ""))
+                e_arg.set_placeholder_text(textproc.COND_PH.get(cond.get("type"), ""))
+                e_arg.set_hexpand(True)
+
+                def on_arg(w, r=rule):
+                    c = r.get("cond")
+                    if isinstance(c, dict):
+                        c["arg"] = w.get_text()
+                        chip = state["cond_chips"].get(id(r))
+                        if chip is not None:
+                            chip.set_label(textproc.cond_label(c))
+                    schedule_preview()
+
+                e_arg.connect("changed", on_arg)
+                box.pack_start(e_arg, True, True, 0)
+                if track is not None:
+                    track.append(e_arg)
+            elif track is not None:
+                track.append(cb)
+            if not is_if:
+                b_clr = Gtk.Button(label="设为总是")
+                b_clr.set_tooltip_text("取消条件，这一步总是执行")
+
+                def on_clear(_b, r=rule):
+                    r.pop("cond", None)
+                    state["cond_open"].discard(id(r))
+                    rebuild_recipe()
+                    schedule_preview()
+
+                b_clr.connect("clicked", on_clear)
+                box.pack_start(b_clr, False, False, 0)
+            return box
+
+        def add_table_row(rule):
+            if not isinstance(rule.get("rows"), list):
+                rule["rows"] = []
+            rule["rows"].append({"find": "", "repl": ""})
+            rebuild_recipe()
+            schedule_preview()
+
+        def del_table_row(rule, row):
+            rows = rule.get("rows")
+            if isinstance(rows, list):
+                try:
+                    rows.remove(row)
+                except ValueError:
+                    pass
+                if not rows:
+                    rows.append({"find": "", "repl": ""})
+            rebuild_recipe()
+            schedule_preview()
+
+        def build_custom_fields(rule, track, margin=0):
             fb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            fb.set_margin_start(26)
+            fb.set_margin_start(margin)
             t = rule.get("t", "replace")
 
             if t == "replace":
@@ -4738,6 +4970,79 @@ class OneTapPanel(Gtk.Window):
                 cb_op.connect("changed", on_op_changed)
                 apply_op_ui()
 
+            elif t == "template":
+                fb.pack_start(note_label("模板内容（支持多行；点下方占位符插入到光标处，{{ }} 输出字面花括号）"),
+                              False, False, 0)
+                sw = Gtk.ScrolledWindow()
+                sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+                sw.set_min_content_height(54)
+                sw.set_max_content_height(86)
+                tv = Gtk.TextView()
+                tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+                tv.set_monospace(True)
+                tv.get_style_context().add_class("tp-preview")
+                buf = tv.get_buffer()
+                buf.set_text(rule.get("tpl", "") or "")
+
+                def on_tpl(b, r=rule):
+                    r["tpl"] = b.get_text(b.get_start_iter(), b.get_end_iter(), False)
+                    schedule_preview()
+
+                buf.connect("changed", on_tpl)
+                sw.add(tv)
+                fb.pack_start(sw, False, False, 0)
+                track.append(tv)
+                chip_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+                for token, desc in textproc.PLACEHOLDERS:
+                    b = Gtk.Button(label=token)
+                    b.set_relief(Gtk.ReliefStyle.NONE)
+                    b.get_style_context().add_class("tp-chip")
+                    b.set_tooltip_text(desc + "（点一下插入到模板光标处）")
+
+                    def on_ph(_b, tok=token, tb=buf):
+                        tb.insert_at_cursor(tok)
+
+                    b.connect("clicked", on_ph)
+                    chip_row.pack_start(b, False, False, 0)
+                fb.pack_start(chip_row, False, False, 0)
+
+            elif t == "table":
+                rows = rule.setdefault("rows", [{"find": "", "repl": ""}])
+                if not rows:
+                    rows.append({"find": "", "repl": ""})
+                for ri, rw in enumerate(rows):
+                    if not isinstance(rw, dict):
+                        rw = {"find": "", "repl": ""}
+                        rows[ri] = rw
+                    rb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+                    tr_list = track if ri == 0 else None
+                    e_find = make_entry(rw.get("find", ""), "查找（按字面）",
+                                        lambda v, r=rw: (r.__setitem__("find", v), schedule_preview()),
+                                        tr_list)
+                    e_repl = make_entry(rw.get("repl", ""), "替换为（留空＝删除）",
+                                        lambda v, r=rw: (r.__setitem__("repl", v), schedule_preview()))
+                    rb.pack_start(e_find, True, True, 0)
+                    arr = Gtk.Label(label="→")
+                    rb.pack_start(arr, False, False, 0)
+                    rb.pack_start(e_repl, True, True, 0)
+                    b_del = Gtk.Button(label="✕")
+                    b_del.set_relief(Gtk.ReliefStyle.NONE)
+                    b_del.set_tooltip_text("删除这一行")
+                    b_del.connect("clicked", lambda _b, r=rule, rw=rw: del_table_row(r, rw))
+                    rb.pack_start(b_del, False, False, 0)
+                    fb.pack_start(rb, False, False, 0)
+                ctl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                b_add = Gtk.Button(label="＋ 添加一行")
+                b_add.set_tooltip_text("添加一对「查找 → 替换」")
+                b_add.connect("clicked", lambda _b, r=rule: add_table_row(r))
+                ctl.pack_start(b_add, False, False, 0)
+                c = make_check("忽略大小写", rule.get("ci", True),
+                               lambda v, r=rule: (r.__setitem__("ci", v), schedule_preview()))
+                ctl.pack_start(c, False, False, 0)
+                ctl.pack_start(note_label("从上到下逐条替换（字面，不是正则）；查找留空的行自动跳过"),
+                               False, False, 0)
+                fb.pack_start(ctl, False, False, 0)
+
             else:  # preset
                 row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
                 cb_op = Gtk.ComboBoxText()
@@ -4753,23 +5058,233 @@ class OneTapPanel(Gtk.Window):
                 fb.pack_start(row1, False, False, 0)
             return fb
 
-        def move_rule(idx, delta):
+        def branch_add_preset(rule, bk, key):
+            if not isinstance(rule.get(bk), list):
+                rule[bk] = []
+            r = textproc.preset_rule(key)
+            rule[bk].append(r)
+            state["focus_id"] = id(r)
+            rebuild_recipe()
+            refresh_quicks()
+            schedule_preview()
+
+        def branch_add_custom(rule, bk, tid):
+            if tid == "if":
+                return
+            if not isinstance(rule.get(bk), list):
+                rule[bk] = []
+            r = textproc.new_rule(tid)
+            rule[bk].append(r)
+            state["focus_id"] = id(r)
+            rebuild_recipe()
+            refresh_quicks()
+            schedule_preview()
+
+        def build_if_fields(rule, track, margin=0):
+            fb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            fb.set_margin_start(margin)
+            if not isinstance(rule.get("cond"), dict):
+                rule["cond"] = {"type": "contains", "arg": ""}
+            for bk in ("then", "else"):
+                if not isinstance(rule.get(bk), list):
+                    rule[bk] = []
+            if rule["cond"].get("type") not in dict(textproc.IF_COND_TYPES):
+                rule["cond"] = {"type": "contains", "arg": ""}
+            fb.pack_start(build_cond_editor(rule, True, track), False, False, 0)
+            for bk, title in (("then", "然后 · 条件成立时执行"),
+                              ("else", "否则 · 条件不成立时执行（可留空）")):
+                branch = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+                branch.get_style_context().add_class("tp-branch")
+                bh = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                tl = Gtk.Label(label=title)
+                tl.get_style_context().add_class("tp-branch-title")
+                bh.pack_start(tl, False, False, 0)
+                bh.pack_start(Gtk.Box(), True, True, 0)
+                mb = Gtk.MenuButton(label="＋ 添加步骤…")
+                mb.set_tooltip_text("向这个分支添加一个步骤（不能加「如果 / 否则」）")
+                mb.set_popover(build_add_popover(
+                    lambda k, r=rule, b=bk: branch_add_preset(r, b, k),
+                    lambda t, r=rule, b=bk: branch_add_custom(r, b, t),
+                    allow_if=False))
+                bh.pack_start(mb, False, False, 0)
+                branch.pack_start(bh, False, False, 0)
+                subs = rule[bk]
+                if not subs:
+                    branch.pack_start(note_label("（这里还没有步骤）"), False, False, 0)
+                for j, sub in enumerate(subs):
+                    branch.pack_start(build_rule_widget(sub, subs, j, depth=1), False, False, 0)
+                fb.pack_start(branch, False, False, 0)
+            return fb
+
+        def move_in(lst, idx, delta):
             j = idx + delta
-            if 0 <= idx < len(state["rules"]) and 0 <= j < len(state["rules"]):
-                state["rules"][idx], state["rules"][j] = state["rules"][j], state["rules"][idx]
+            if 0 <= idx < len(lst) and 0 <= j < len(lst):
+                lst[idx], lst[j] = lst[j], lst[idx]
                 rebuild_recipe()
                 schedule_preview()
 
-        def del_rule(idx):
-            if 0 <= idx < len(state["rules"]):
-                state["rules"].pop(idx)
+        def delete_from(lst, idx):
+            if 0 <= idx < len(lst):
+                removed = lst.pop(idx)
+                state["cond_open"].discard(id(removed))
                 rebuild_recipe()
                 refresh_quicks()
                 schedule_preview()
 
+        def toggle_cond(rule):
+            rid = id(rule)
+            if rid in state["cond_open"]:
+                state["cond_open"].discard(rid)
+            else:
+                state["cond_open"].add(rid)
+            rebuild_recipe()
+
+        def build_rule_widget(rule, parent_list, idx, depth=0):
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            if rule.get("on", True) is False:
+                row.get_style_context().add_class("tp-rule-off")
+            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+
+            chk = Gtk.CheckButton()
+            chk.set_active(bool(rule.get("on", True)))
+            chk.set_tooltip_text("启用这一步")
+
+            def on_toggle(c, r=rule, box=row):
+                r["on"] = c.get_active()
+                ctx = box.get_style_context()
+                if r["on"]:
+                    ctx.remove_class("tp-rule-off")
+                else:
+                    ctx.add_class("tp-rule-off")
+                schedule_preview()
+
+            chk.connect("toggled", on_toggle)
+            head.pack_start(chk, False, False, 0)
+            num = Gtk.Label(label=f"{idx + 1}.")
+            num.get_style_context().add_class("seq-num")
+            head.pack_start(num, False, False, 0)
+
+            key = rule.get("key")
+            is_preset = isinstance(key, str) and key in textproc.PRESETS
+            if is_preset:
+                p = textproc.PRESETS[key]
+                title = Gtk.Label(label=p["name"])
+                title.get_style_context().add_class("tp-title")
+                head.pack_start(title, False, False, 0)
+                if p.get("desc") and depth == 0:
+                    desc = Gtk.Label(label=p["desc"])
+                    desc.get_style_context().add_class("tp-desc")
+                    desc.set_ellipsize(Pango.EllipsizeMode.END)
+                    desc.set_max_width_chars(12)
+                    head.pack_start(desc, False, False, 0)
+            elif rule.get("t") == "if":
+                title = Gtk.Label(label="如果 / 否则")
+                title.get_style_context().add_class("tp-title")
+                head.pack_start(title, False, False, 0)
+                if depth == 0:
+                    d = Gtk.Label(label="一层分支")
+                    d.get_style_context().add_class("tp-desc")
+                    head.pack_start(d, False, False, 0)
+            else:
+                cb_t = Gtk.ComboBoxText()
+                for tid, tname in textproc.CUSTOM_TYPES:
+                    cb_t.append(tid, tname)
+                cur_t = rule.get("t", "replace")
+                if cur_t not in dict(textproc.CUSTOM_TYPES):
+                    cur_t = "replace"
+                cb_t.set_active_id(cur_t)
+                cb_t.set_tooltip_text("自定义规则的类型，可切换")
+
+                def on_type(cb, r=rule, lst=parent_list, i=idx):
+                    nt = cb.get_active_id()
+                    if not nt or nt == r.get("t"):
+                        return
+                    nr = textproc.new_rule(nt)
+                    nr["on"] = r.get("on", True)
+                    if isinstance(r.get("cond"), dict):
+                        nr["cond"] = dict(r["cond"])
+                    lst[i] = nr
+                    state["focus_id"] = id(nr)
+                    rebuild_recipe()
+                    schedule_preview()
+
+                cb_t.connect("changed", on_type)
+                head.pack_start(cb_t, False, False, 0)
+                if depth == 0:
+                    d = Gtk.Label(label="自定义")
+                    d.get_style_context().add_class("tp-desc")
+                    head.pack_start(d, False, False, 0)
+
+            head.pack_start(Gtk.Box(), True, True, 0)
+
+            badge = Gtk.Label(label="")
+            badge.get_style_context().add_class("tp-badge")
+            badge.set_no_show_all(True)
+            state["badges"][id(rule)] = badge
+            head.pack_start(badge, False, False, 0)
+
+            if rule.get("t") != "if":
+                active_cond = (isinstance(rule.get("cond"), dict)
+                               and rule["cond"].get("type") not in (None, "", "always"))
+                b_cond = Gtk.Button(label=textproc.cond_label(rule.get("cond") if active_cond else None))
+                b_cond.get_style_context().add_class("tp-cond")
+                if active_cond:
+                    b_cond.get_style_context().add_class("tp-cond-on")
+                b_cond.set_tooltip_text("设置这一步在什么条件下才执行（点开编辑）")
+                b_cond.connect("clicked", lambda _b, r=rule: toggle_cond(r))
+                state["cond_chips"][id(rule)] = b_cond
+                head.pack_start(b_cond, False, False, 0)
+
+            b_up = Gtk.Button(label="↑")
+            b_up.set_relief(Gtk.ReliefStyle.NONE)
+            b_up.set_tooltip_text("上移")
+            b_up.set_sensitive(idx > 0)
+            b_up.connect("clicked", lambda _b, lst=parent_list, i=idx: move_in(lst, i, -1))
+            head.pack_start(b_up, False, False, 0)
+            b_dn = Gtk.Button(label="↓")
+            b_dn.set_relief(Gtk.ReliefStyle.NONE)
+            b_dn.set_tooltip_text("下移")
+            b_dn.set_sensitive(idx < len(parent_list) - 1)
+            b_dn.connect("clicked", lambda _b, lst=parent_list, i=idx: move_in(lst, i, 1))
+            head.pack_start(b_dn, False, False, 0)
+            b_del = Gtk.Button(label="✕")
+            b_del.set_relief(Gtk.ReliefStyle.NONE)
+            b_del.set_tooltip_text("移除这一步")
+            b_del.connect("clicked", lambda _b, lst=parent_list, i=idx: delete_from(lst, i))
+            head.pack_start(b_del, False, False, 0)
+
+            track = []
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            body.set_margin_start(26 if depth == 0 else 14)
+            if rule.get("t") != "if" and id(rule) in state["cond_open"]:
+                body.pack_start(build_cond_editor(rule, False, track), False, False, 0)
+            if rule.get("t") == "if":
+                body.pack_start(build_if_fields(rule, track, margin=0), False, False, 0)
+            elif is_preset:
+                p = textproc.PRESETS[key]
+                if p.get("argPh"):
+                    prm = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                    e_arg = make_entry(rule.get("arg", ""), p["argPh"],
+                                       lambda v, r=rule: (r.__setitem__("arg", v), schedule_preview()),
+                                       track)
+                    prm.pack_start(e_arg, True, True, 0)
+                    body.pack_start(prm, False, False, 0)
+            else:
+                body.pack_start(build_custom_fields(rule, track, margin=0), False, False, 0)
+
+            row.pack_start(head, False, False, 0)
+            row.pack_start(body, False, False, 0)
+            row.show_all()
+            badge.set_visible(False)
+            if track:
+                state["row_first"][id(rule)] = track[0]
+            return row
+
         def rebuild_recipe():
             for ch in list(recipe_box.get_children()):
                 recipe_box.remove(ch)
+            state["badges"] = {}
+            state["cond_chips"] = {}
             state["row_first"] = {}
             if not state["rules"]:
                 empty = Gtk.Label(label="配方还是空的：点上面 4 个常用处理，或从「＋ 添加处理…」里选一个")
@@ -4779,137 +5294,43 @@ class OneTapPanel(Gtk.Window):
                 empty.show()
                 return
             for idx, rule in enumerate(state["rules"]):
-                row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-                head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-
-                chk = Gtk.CheckButton()
-                chk.set_active(bool(rule.get("on", True)))
-                chk.set_tooltip_text("启用这一步")
-
-                def on_toggle(c, r=rule, box=row):
-                    r["on"] = c.get_active()
-                    ctx = box.get_style_context()
-                    if r["on"]:
-                        ctx.remove_class("tp-rule-off")
-                    else:
-                        ctx.add_class("tp-rule-off")
-                    schedule_preview()
-
-                chk.connect("toggled", on_toggle)
-                head.pack_start(chk, False, False, 0)
-                num = Gtk.Label(label=f"{idx + 1}.")
-                num.get_style_context().add_class("seq-num")
-                head.pack_start(num, False, False, 0)
-
-                key = rule.get("key")
-                is_preset = isinstance(key, str) and key in textproc.PRESETS
-                if is_preset:
-                    p = textproc.PRESETS[key]
-                    title = Gtk.Label(label=p["name"])
-                    title.get_style_context().add_class("tp-title")
-                    head.pack_start(title, False, False, 0)
-                    if p.get("desc"):
-                        desc = Gtk.Label(label=p["desc"])
-                        desc.get_style_context().add_class("tp-desc")
-                        desc.set_ellipsize(Pango.EllipsizeMode.END)
-                        head.pack_start(desc, False, False, 0)
-                else:
-                    cb_t = Gtk.ComboBoxText()
-                    for tid, tname in textproc.TYPES:
-                        cb_t.append(tid, tname)
-                    cur_t = rule.get("t", "replace")
-                    if cur_t not in dict(textproc.TYPES):
-                        cur_t = "replace"
-                    cb_t.set_active_id(cur_t)
-                    cb_t.set_tooltip_text("自定义规则的类型，可切换")
-
-                    def on_type(cb, r=rule, i=idx):
-                        nt = cb.get_active_id()
-                        if not nt or nt == r.get("t"):
-                            return
-                        nr = textproc.new_rule(nt)
-                        nr["on"] = r.get("on", True)
-                        state["rules"][i] = nr
-                        rebuild_recipe()
-                        schedule_preview()
-
-                    cb_t.connect("changed", on_type)
-                    head.pack_start(cb_t, False, False, 0)
-                    d = Gtk.Label(label="自定义")
-                    d.get_style_context().add_class("tp-desc")
-                    head.pack_start(d, False, False, 0)
-
-                sp = Gtk.Box()
-                head.pack_start(sp, True, True, 0)
-
-                b_up = Gtk.Button(label="↑")
-                b_up.set_relief(Gtk.ReliefStyle.NONE)
-                b_up.set_tooltip_text("上移")
-                b_up.set_sensitive(idx > 0)
-                b_up.connect("clicked", lambda _b, i=idx: move_rule(i, -1))
-                head.pack_start(b_up, False, False, 0)
-                b_dn = Gtk.Button(label="↓")
-                b_dn.set_relief(Gtk.ReliefStyle.NONE)
-                b_dn.set_tooltip_text("下移")
-                b_dn.set_sensitive(idx < len(state["rules"]) - 1)
-                b_dn.connect("clicked", lambda _b, i=idx: move_rule(i, 1))
-                head.pack_start(b_dn, False, False, 0)
-                b_del = Gtk.Button(label="✕")
-                b_del.set_relief(Gtk.ReliefStyle.NONE)
-                b_del.set_tooltip_text("移除这一步")
-                b_del.connect("clicked", lambda _b, i=idx: del_rule(i))
-                head.pack_start(b_del, False, False, 0)
-                row.pack_start(head, False, False, 0)
-
-                track = []
-                if is_preset:
-                    p = textproc.PRESETS[key]
-                    if p.get("argPh"):
-                        prm = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                        prm.set_margin_start(26)
-                        e_arg = Gtk.Entry(text=str(rule.get("arg", "") or ""))
-                        e_arg.set_placeholder_text(p["argPh"])
-                        e_arg.connect("changed", lambda w, r=rule: (
-                            r.__setitem__("arg", w.get_text()), schedule_preview()))
-                        prm.pack_start(e_arg, True, True, 0)
-                        track.append(e_arg)
-                        row.pack_start(prm, False, False, 0)
-                else:
-                    row.pack_start(build_custom_fields(rule, track), False, False, 0)
-
-                row.show_all()
-                if track:
-                    state["row_first"][idx] = track[0]
+                row = build_rule_widget(rule, state["rules"], idx, depth=0)
                 recipe_box.pack_start(row, False, False, 0)
                 row.show()
-
-            if state["focus_last"]:
-                state["focus_last"] = False
-                entry = state["row_first"].get(len(state["rules"]) - 1)
+            fid = state.get("focus_id")
+            if fid is not None:
+                state["focus_id"] = None
+                entry = state["row_first"].get(fid)
                 if entry is not None:
                     GLib.idle_add(lambda e=entry: (e.grab_focus(), False)[1])
 
         def add_preset(key):
-            state["rules"].append(textproc.preset_rule(key))
+            r = textproc.preset_rule(key)
+            state["rules"].append(r)
+            state["focus_id"] = id(r)
             rebuild_recipe()
             refresh_quicks()
             schedule_preview()
-            popover.popdown()
 
         def add_custom(tid):
-            state["rules"].append(textproc.new_rule(tid))
-            state["focus_last"] = True
+            r = textproc.new_rule(tid)
+            state["rules"].append(r)
+            state["focus_id"] = id(r)
             rebuild_recipe()
             refresh_quicks()
             schedule_preview()
-            popover.popdown()
 
         def on_quick(key):
             if any(isinstance(r.get("key"), str) and r.get("key") == key
                    for r in state["rules"]):
+                removed = [r for r in state["rules"] if r.get("key") == key]
                 state["rules"] = [r for r in state["rules"] if r.get("key") != key]
+                for r in removed:
+                    state["cond_open"].discard(id(r))
             else:
-                state["rules"].append(textproc.preset_rule(key))
+                r = textproc.preset_rule(key)
+                state["rules"].append(r)
+                state["focus_id"] = id(r)
             rebuild_recipe()
             refresh_quicks()
             schedule_preview()
@@ -5043,8 +5464,8 @@ class OneTapPanel(Gtk.Window):
         expanded = {"keys": False, "type": "command"}
         def sync_dialog_size():
             if expanded["type"] == "textproc":
-                dlg.resize(640, 740)
-                scroller.set_max_content_height(720)
+                dlg.resize(680, 820)
+                scroller.set_max_content_height(800)
             elif expanded["keys"]:
                 dlg.resize(540, 880)
                 scroller.set_max_content_height(1100)

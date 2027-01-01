@@ -1,0 +1,40 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "链接成稿",
+    "icon": "📝",
+    "type": "textproc",
+    "value": "",
+    "hint": "提取网址 → 加「- 」前缀 → 用模板套成列表，追加到原文末尾",
+    "shortcut": "",
+    "notify": false,
+    "rules": [
+      {
+        "t": "extract",
+        "on": true,
+        "find": "https?:\\/\\/[^\\s，。；、）)】\\]>\\\"']+",
+        "group": 0,
+        "mode": "all",
+        "sep": "\n",
+        "dedupe": true,
+        "key": "extractLinks"
+      },
+      {
+        "t": "lines",
+        "on": true,
+        "op": "prefix",
+        "arg": "- ",
+        "key": "prefix"
+      },
+      {
+        "t": "template",
+        "on": true,
+        "tpl": "共 {lines} 条链接（整理于 {date}）：\n{text}"
+      }
+    ],
+    "output": "append",
+    "keep": true
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "format": "onetap-block",
+  "version": 1,
+  "app": "OneTap",
+  "block": {
+    "name": "术语统一",
+    "icon": "🔁",
+    "type": "textproc",
+    "value": "",
+    "hint": "按对照表批量替换术语（忽略大小写）；文字为空时自动跳过",
+    "shortcut": "",
+    "notify": false,
+    "rules": [
+      {
+        "t": "table",
+        "on": true,
+        "ci": true,
+        "rows": [
+          {"find": "周会", "repl": "每周例会"},
+          {"find": "QA", "repl": "测试"},
+          {"find": "ASAP", "repl": "尽快"},
+          {"find": "OK", "repl": "好的"}
+        ],
+        "cond": {"type": "notEmpty", "arg": ""}
+      }
+    ],
+    "output": "paste",
+    "keep": true
+  }
+}

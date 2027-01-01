@@ -8,10 +8,16 @@ OneTap 文本处理引擎（纯 Python，无 GTK 依赖）。
   t=extract  正则提取           find, group, mode(all|first), sep, dedupe
   t=lines    行操作             op, arg
   t=preset   清理空白等预设      op
-所有步骤都带 on(bool) 开关；从预设添加的步骤额外带 key（用于界面显示预设名）。
+  t=template 模板输出           tpl（支持 {text} {input} {match} {match:1} {lines}
+                                {chars} {date} {time}，{{ }} 输出字面花括号）
+  t=table    字面替换对照表      rows=[{find, repl}, ...], ci
+  t=if       一层「如果 / 否则」  cond={type, arg}, then=[步骤...], else=[步骤...]
+所有步骤都带 on(bool) 开关；除 if 外都可以带 cond={type, arg}（仅当条件成立才执行）；
+从预设添加的步骤额外带 key（用于界面显示预设名）。
 """
 
 import re
+import time
 
 # 规则类型（自定义规则下拉里可选的四类）
 TYPES = [
@@ -20,6 +26,16 @@ TYPES = [
     ("lines", "行操作"),
     ("preset", "清理空白"),
 ]
+
+# P1 新增的步骤类型：模板输出 / 字面替换对照表 / 一层如果否则
+P1_TYPES = [
+    ("template", "模板输出"),
+    ("table", "字面替换对照表"),
+    ("if", "如果 / 否则（一层分支）"),
+]
+
+# 普通自定义步骤可在配方头部切换的类型（if 不参与切换，只能单独添加）
+CUSTOM_TYPES = TYPES + [("template", "模板输出"), ("table", "字面替换对照表")]
 
 # 行操作：op -> (名称, 是否需要参数)
 LINE_OPS = {
@@ -61,6 +77,41 @@ SEPS = [
     ("，", "逗号分隔"),
     ("", "直接相连"),
 ]
+
+# 模板占位符：token -> 说明（界面上的占位符小按钮与提示）
+PLACEHOLDERS = [
+    ("{text}", "进入这一步时的当前文字"),
+    ("{input}", "触发块时的原始文字（选区 / 剪贴板）"),
+    ("{match}", "最近一次正则替换 / 提取的第一个匹配"),
+    ("{match:1}", "同一匹配里的第 1 个括号分组"),
+    ("{lines}", "当前文字的行数"),
+    ("{chars}", "当前文字的字符数"),
+    ("{date}", "今天的日期，如 2027-01-01"),
+    ("{time}", "当前时间，时:分"),
+]
+
+# 每步条件开关（also 用于「如果 / 否则」）
+COND_TYPES = [
+    ("always", "总是执行"),
+    ("contains", "仅当 包含…"),
+    ("notContains", "仅当 不包含…"),
+    ("regex", "仅当 匹配正则…"),
+    ("notRegex", "仅当 不匹配正则…"),
+    ("empty", "仅当 为空"),
+    ("notEmpty", "仅当 不为空"),
+    ("longer", "仅当 字数 > N"),
+    ("linesOver", "仅当 行数 > N"),
+]
+IF_COND_TYPES = [c for c in COND_TYPES if c[0] != "always"]
+COND_ARG = ("contains", "notContains", "regex", "notRegex", "longer", "linesOver")
+COND_PH = {
+    "contains": "关键词，如：http",
+    "notContains": "关键词，如：参考",
+    "regex": "正则，如：https?://",
+    "notRegex": r"正则，如：^\s*$",
+    "longer": "字符数，如：200",
+    "linesOver": "行数，如：8",
+}
 
 # 预设表：key -> {name, desc, argPh?, step}
 PRESETS = {
@@ -131,7 +182,7 @@ QUICK_KEYS = ["squeeze", "dropEmpty", "joinlines", "extractLinks"]
 DEFAULT_RULES = [
     {"t": "lines", "on": True, "op": "trim", "arg": "", "key": "trimLines"},
     {"t": "preset", "on": True, "op": "squeeze", "key": "squeeze"},
-    {"t": "lines", "on": True, "op": "dropEmpty", "arg": "", "key": "dropEmpty"},
+    {"t": "lines", "on": True, "op": "dropEmpty", "key": "dropEmpty"},
 ]
 
 # 编辑窗试运行默认示例原文（可改，也可一键读取当前选区 / 剪贴板）
@@ -143,6 +194,27 @@ SAMPLE_TEXT = (
     "第二段内容，带有链接 https://example.com/a?x=1 和邮箱 hello@example.com 。\n\n"
     "最后一行，   \n\n\n"
 )
+
+# 编辑窗「填入示例」里的示例原文（名字, 文本）
+SAMPLES = [
+    ("网页段落", SAMPLE_TEXT),
+    ("链接清单",
+     "https://cn.bing.com/search?q=onetap\n"
+     "  https://github.com/AaronJP/onetap  \n"
+     "https://github.com/AaronJP/onetap\n"
+     "https://aaronjp.github.io/onetap/\n"),
+    ("会议记录",
+     "\u3000\u3000会议记录 · 2027-01-01\n\n参会：张三、李四、王五\n\n"
+     "摘要：本季度重点推进 OneTap 面板\n决定：每周五下午同步进度，  会议改到周一\n\n"
+     "链接：https://github.com/AaronJP/onetap\n\n备注：请提前准备周报\n"),
+    ("术语草稿",
+     "周会纪要：QA 反馈本周 ASAP 要修复的两个问题，OK 后同步给产品。\n\n"
+     "下周安排：周会照常，ASAP 提交测试报告，qa 结果已确认。"),
+    ("无链接短文",
+     "您好，关于您反馈的登录问题，我们已经记录并转交技术同学处理。\n"
+     "预计 1-2 个工作日内回复您，感谢理解。"),
+    ("订单消息", "您好，您的订单：A-1024 已发货，预计明天送达，请注意查收。"),
+]
 
 
 # ---------------- 规则规范化 ----------------
@@ -173,6 +245,14 @@ def new_rule(t):
         return {"t": "lines", "on": True, "op": "dropEmpty", "arg": ""}
     if t == "preset":
         return {"t": "preset", "on": True, "op": "squeeze"}
+    if t == "template":
+        return {"t": "template", "on": True, "tpl": ""}
+    if t == "table":
+        return {"t": "table", "on": True,
+                "rows": [{"find": "", "repl": ""}, {"find": "", "repl": ""}], "ci": True}
+    if t == "if":
+        return {"t": "if", "on": True, "cond": {"type": "contains", "arg": ""},
+                "then": [], "else": []}
     raise ValueError(f"未知的处理类型：{t}")
 
 
@@ -189,6 +269,36 @@ def preset_rule(key):
     return out
 
 
+def normalize_cond(cond, allow_always=True):
+    """规范化一个执行条件；无条件/总是返回 None。非法时抛 ValueError。"""
+    if cond is None or cond == "":
+        if allow_always:
+            return None
+        raise ValueError("「如果 / 否则」需要一个条件")
+    if not isinstance(cond, dict):
+        if allow_always:
+            return None
+        raise ValueError("「如果 / 否则」的条件格式不正确")
+    ctype = str(cond.get("type") or "always")
+    if ctype == "always":
+        if allow_always:
+            return None
+        raise ValueError("「如果 / 否则」的条件不能是「总是执行」")
+    valid = {c[0] for c in IF_COND_TYPES}
+    if ctype not in valid:
+        raise ValueError(f"未知的执行条件：{ctype}")
+    arg = cond.get("arg", "")
+    arg = "" if arg is None else str(arg)
+    if ctype in ("longer", "linesOver"):
+        try:
+            arg = str(int(str(arg).strip()))
+        except (TypeError, ValueError):
+            arg = "0"
+    elif ctype in ("empty", "notEmpty"):
+        arg = ""
+    return {"type": ctype, "arg": arg}
+
+
 def normalize_rule(rule):
     """把一条规则补全为统一结构；格式非法时抛 ValueError。"""
     if not isinstance(rule, dict):
@@ -198,11 +308,27 @@ def normalize_rule(rule):
         out = preset_rule(key)
     else:
         t = str(rule.get("t") or "")
-        if t not in ("replace", "extract", "lines", "preset"):
+        if t not in ("replace", "extract", "lines", "preset", "template", "table", "if"):
             raise ValueError(f"未知的处理类型：{t or '（空）'}")
         out = new_rule(t)
     out["on"] = _as_bool(rule.get("on", out.get("on", True)), True)
     t = out["t"]
+    if t == "if":
+        out["cond"] = normalize_cond(rule.get("cond"), allow_always=False)
+        for bk in ("then", "else"):
+            raw = rule.get(bk, out.get(bk, []))
+            if raw is None:
+                raw = []
+            if not isinstance(raw, (list, tuple)):
+                raise ValueError("「如果 / 否则」的分支必须是步骤列表")
+            subs = []
+            for sub in raw:
+                sr = normalize_rule(sub)
+                if sr.get("t") == "if":
+                    raise ValueError("「如果 / 否则」分支内不能再嵌套「如果 / 否则」（只支持一层）")
+                subs.append(sr)
+            out[bk] = subs
+        return out
     if t == "replace":
         out["find"] = str(rule.get("find", out.get("find", "")) or "")
         out["repl"] = str(rule.get("repl", out.get("repl", "")) or "")
@@ -230,6 +356,26 @@ def normalize_rule(rule):
     elif t == "preset":
         op = str(rule.get("op", out.get("op", "squeeze")) or "squeeze")
         out["op"] = op if op in PRESET_OPS else "squeeze"
+    elif t == "template":
+        out["tpl"] = str(rule.get("tpl", out.get("tpl", "")) or "")
+    elif t == "table":
+        raw_rows = rule.get("rows", out.get("rows", []))
+        if raw_rows is None:
+            raw_rows = []
+        if not isinstance(raw_rows, (list, tuple)):
+            raise ValueError("字面替换表的对照行必须是列表")
+        rows = []
+        for row in raw_rows:
+            if isinstance(row, dict):
+                rows.append({"find": str(row.get("find", "") or ""),
+                             "repl": str(row.get("repl", "") or "")})
+        out["rows"] = rows
+        out["ci"] = _as_bool(rule.get("ci", out.get("ci", True)), True)
+    cond = normalize_cond(rule.get("cond"))
+    if cond:
+        out["cond"] = cond
+    else:
+        out.pop("cond", None)
     return out
 
 
@@ -254,7 +400,7 @@ def normalize_rules(rules, strict=True):
     return out
 
 
-# ---------------- 执行引擎 ----------------
+# ---------------- 条件判断与执行引擎 ----------------
 
 _CJK_RE = re.compile(r"[\u3000-\u303F\u3400-\u9FFF\uFF00-\uFFEF]")
 _INVIS_RE = re.compile(r"[\u200B-\u200D\uFEFF\u0000-\u0008\u000B\u000C\u000E-\u001F]")
@@ -271,6 +417,80 @@ def _to_int(value, default=0):
         return int(str(value).strip())
     except (TypeError, ValueError):
         return default
+
+
+def _line_count(text):
+    if text == "":
+        return 0
+    return len(re.split(r"\r?\n", text))
+
+
+def eval_cond(cond, text):
+    """判断条件是否成立；条件里的正则写错时抛 ValueError。"""
+    if not cond or cond.get("type") in (None, "", "always"):
+        return True
+    ctype = cond.get("type")
+    arg = "" if cond.get("arg") is None else str(cond.get("arg"))
+    if ctype == "contains":
+        return arg in text
+    if ctype == "notContains":
+        return arg not in text
+    if ctype == "regex":
+        try:
+            return re.search(arg, text, re.MULTILINE) is not None
+        except re.error as e:
+            raise ValueError(f"条件里的正则写错：{e}")
+    if ctype == "notRegex":
+        try:
+            return re.search(arg, text, re.MULTILINE) is None
+        except re.error as e:
+            raise ValueError(f"条件里的正则写错：{e}")
+    if ctype == "empty":
+        return text == ""
+    if ctype == "notEmpty":
+        return text != ""
+    if ctype == "longer":
+        return len(text) > _to_int(arg, 0)
+    if ctype == "linesOver":
+        return _line_count(text) > _to_int(arg, 0)
+    return True
+
+
+def template_render(tpl, text, ctx):
+    """渲染模板里的占位符；不认识的占位符原样保留，{{ }} 输出字面花括号。"""
+    state = ctx or {}
+
+    def repl(m):
+        whole = m.group(0)
+        if whole == "{{":
+            return "{"
+        if whole == "}}":
+            return "}"
+        name = (m.group(1) or "").lower()
+        grp = m.group(2)
+        if name == "text":
+            return text
+        if name == "input":
+            return str(state.get("input", text))
+        if name == "lines":
+            return str(_line_count(text))
+        if name == "chars":
+            return str(len(text))
+        if name == "date":
+            return time.strftime("%Y-%m-%d")
+        if name == "time":
+            return time.strftime("%H:%M")
+        if name == "match":
+            match = state.get("match")
+            if not match:
+                return ""
+            n = int(grp) if grp else 0
+            if n < len(match) and match[n] is not None:
+                return str(match[n])
+            return ""
+        return whole
+
+    return re.sub(r"\{\{|\}\}|\{([a-zA-Z]+)(?::(\d))?\}", repl, str(tpl or ""))
 
 
 def _build_replacement(repl, pat):
@@ -330,9 +550,15 @@ def _build_replacement(repl, pat):
     return fn
 
 
-def apply_step(text, rule):
+def apply_step(text, rule, ctx=None):
+    """执行单步（不含 if）；ctx 用于共享原始文字与最近匹配。"""
     r = normalize_rule(rule)
+    if ctx is None:
+        ctx = {"input": text, "text": text, "match": None}
     t = r["t"]
+
+    if t == "if":
+        raise ValueError("「如果 / 否则」需要在流水线中执行")
 
     if t == "replace":
         find = r["find"]
@@ -342,8 +568,14 @@ def apply_step(text, rule):
         count = 0 if r["all"] else 1
         if r["rx"]:
             pat = re.compile(find, flags)
+            m = pat.search(text)
+            if m:
+                ctx["match"] = [m.group(0)] + list(m.groups())
             return pat.sub(_build_replacement(r["repl"], pat), text, count=count)
         pat = re.compile(re.escape(find), flags)
+        m = pat.search(text)
+        if m:
+            ctx["match"] = [m.group(0)]
         if r["repl"] == "":
             return pat.sub("", text, count=count)
         return pat.sub(lambda _m: r["repl"], text, count=count)
@@ -357,6 +589,8 @@ def apply_step(text, rule):
         out = []
         guard = 0
         for m in pat.finditer(text):
+            if ctx.get("match") is None:
+                ctx["match"] = [m.group(0)] + list(m.groups())
             v = (m.group(g) or "") if g <= pat.groups else ""
             if v != "":
                 out.append(v)
@@ -436,24 +670,87 @@ def apply_step(text, rule):
             return s.replace("\u3000", " ")
         if op == "half2full":
             return _HALF_RE.sub(lambda m: chr(ord(m.group(0)) + 0xFEE0), text)
+        return text
+
+    if t == "template":
+        return template_render(r["tpl"], text, ctx)
+
+    if t == "table":
+        out = text
+        flags = re.IGNORECASE if r["ci"] else 0
+        for row in r.get("rows") or []:
+            find = row.get("find", "")
+            if find == "":
+                continue
+            repl = row.get("repl", "")
+            out = re.sub(re.escape(find), lambda _m, rep=repl: rep, out, flags=flags)
+        return out
+
     return text
 
 
-def apply_pipeline(text, rules):
-    """按顺序执行所有启用的步骤，返回 {"text": 结果, "error": 错误信息或 None}。"""
-    cur = text if isinstance(text, str) else ""
+class _StepError(Exception):
+    """流水线步骤错误（消息已带「第 N 步出错：」前缀）。"""
+
+
+def _run_rule_list(rules, state, trace, prefix=""):
+    """按顺序执行规则列表，把每步状态写入 trace。"""
     for i, raw in enumerate(rules or []):
+        entry = {"status": "run"}
+        trace.append(entry)
+        at = f"{prefix}第 {i + 1} 步）" if prefix else f"第 {i + 1} 步"
         try:
             r = normalize_rule(raw)
         except ValueError as e:
-            return {"text": cur, "error": f"第 {i + 1} 步出错：{e}"}
+            entry["status"] = "error"
+            raise _StepError(f"{at}出错：{e}")
         if not r.get("on", True):
+            entry["status"] = "off"
             continue
         try:
-            cur = apply_step(cur, r)
+            if r["t"] == "if":
+                branch = "then" if eval_cond(r.get("cond"), state["text"]) else "else"
+                entry["status"] = branch
+                entry["then_trace"] = []
+                entry["else_trace"] = []
+                sub = r.get("then") if branch == "then" else r.get("else")
+                sub_trace = entry["then_trace"] if branch == "then" else entry["else_trace"]
+                sub_prefix = at + ("（然后分支" if branch == "then" else "（否则分支")
+                _run_rule_list(sub or [], state, sub_trace, sub_prefix)
+                continue
+            cond = r.get("cond")
+            if cond is not None and not eval_cond(cond, state["text"]):
+                entry["status"] = "skip"
+                continue
+            state["text"] = apply_step(state["text"], r, state)
+        except _StepError:
+            if entry["status"] == "run":
+                entry["status"] = "error"
+            raise
         except Exception as e:
-            return {"text": cur, "error": f"第 {i + 1} 步出错：{e}"}
-    return {"text": cur, "error": None}
+            if entry["status"] == "run":
+                entry["status"] = "error"
+            raise _StepError(f"{at}出错：{e}")
+
+
+def apply_pipeline(text, rules):
+    """按顺序执行所有启用的步骤。
+
+    返回 {"text": 结果, "error": 错误信息或 None, "trace": 每步执行轨迹}。
+    trace 与顶层步骤一一对应，元素形如：
+      {"status": "run|skip|off|error|then|else"}
+      if 步骤另有 "then_trace"/"else_trace"（仅实际走的分支会填充）。
+    """
+    cur = text if isinstance(text, str) else ""
+    state = {"input": cur, "text": cur, "match": None}
+    trace = []
+    try:
+        _run_rule_list(rules or [], state, trace, "")
+    except _StepError as e:
+        return {"text": state["text"], "error": str(e), "trace": trace}
+    except Exception as e:
+        return {"text": state["text"], "error": str(e), "trace": trace}
+    return {"text": state["text"], "error": None, "trace": trace}
 
 
 # ---------------- 展示辅助 ----------------
@@ -463,12 +760,40 @@ def _cut(v, n=16):
     return v if len(v) <= n else v[:n] + "…"
 
 
-def rule_title(rule):
-    """一条规则的简短标题（用于预览、导入确认与导出摘要）。"""
-    try:
-        r = normalize_rule(rule)
-    except ValueError:
-        return "（无效步骤）"
+def cond_short(cond):
+    """条件的简短说法（不带「仅当」前缀）：含「x」/ 匹配 /…/ / 为空 / 字数 > 100。"""
+    if not cond or cond.get("type") in (None, "", "always"):
+        return "总是"
+    ctype = cond.get("type")
+    arg = "" if cond.get("arg") is None else str(cond.get("arg"))
+    a = _cut(arg, 9) if arg else ""
+    if ctype == "contains":
+        return f"含「{a}」" if a else "含…"
+    if ctype == "notContains":
+        return f"不含「{a}」" if a else "不含…"
+    if ctype == "regex":
+        return f"匹配 /{a}/" if a else "匹配…"
+    if ctype == "notRegex":
+        return f"不匹配 /{a}/" if a else "不匹配…"
+    if ctype == "empty":
+        return "为空"
+    if ctype == "notEmpty":
+        return "不为空"
+    if ctype == "longer":
+        return f"字数 > {arg or 0}"
+    if ctype == "linesOver":
+        return f"行数 > {arg or 0}"
+    return "总是"
+
+
+def cond_label(cond):
+    """条件 chip 上显示的文字：总是 / 仅当 含「x」…"""
+    if not cond or cond.get("type") in (None, "", "always"):
+        return "总是"
+    return "仅当 " + cond_short(cond)
+
+
+def _rule_base_title(r):
     key = r.get("key")
     if isinstance(key, str) and key in PRESETS:
         p = PRESETS[key]
@@ -477,6 +802,10 @@ def rule_title(rule):
             name += f"「{_cut(r['arg'])}」"
         return name
     t = r["t"]
+    if t == "if":
+        tn = len(r.get("then") or [])
+        en = len(r.get("else") or [])
+        return f"如果 {cond_short(r.get('cond'))}：然后 {tn} 步 / 否则 {en} 步"
     if t == "replace":
         return ("正则替换" if r["rx"] else "查找替换") + (
             "：" + _cut(r["find"]) if r["find"] else "（未填写）")
@@ -485,7 +814,30 @@ def rule_title(rule):
     if t == "lines":
         name = LINE_OPS.get(r["op"], ("行操作", False))[0]
         return name + (f"「{_cut(r['arg'])}」" if r["arg"] else "")
+    if t == "template":
+        tpl = r.get("tpl", "")
+        if not tpl:
+            return "模板输出（未填写）"
+        return "模板输出：" + _cut(tpl.replace("\n", "⏎"), 14)
+    if t == "table":
+        n = len([x for x in (r.get("rows") or []) if x.get("find")])
+        if not n:
+            return "字面替换表（未填写）"
+        first = [x for x in r["rows"] if x.get("find")][0]
+        return f"字面替换表：{_cut(first['find'], 6)}→{_cut(first['repl'], 6)} 等 {n} 组"
     return "清理 · " + PRESET_OPS.get(r["op"], r["op"])
+
+
+def rule_title(rule):
+    """一条规则的简短标题（用于预览、导入确认与导出摘要）。"""
+    try:
+        r = normalize_rule(rule)
+    except ValueError:
+        return "（无效步骤）"
+    base = _rule_base_title(r)
+    if r["t"] != "if" and r.get("cond"):
+        base += f"（{cond_label(r['cond'])}）"
+    return base
 
 
 def pipeline_summary(rules, limit=6):
