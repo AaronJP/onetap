@@ -122,7 +122,7 @@
 <body>
 <div class="wrap">
   <h1>OneTap · 文本处理块 — 界面方案演示</h1>
-  <p class="lead">三种方案共用同一套能力：<b>替换 / 提取 / 行整理 / 清理空白</b>，只是「规则的摆放方式」不同。输入固定为「选中的文字（没选区就用剪贴板）」，输出可选「粘贴替换」或「只写回剪贴板」。修改下方演示原文，或切换方案，直接试操作手感。</p>
+  <p class="lead">三种方案共用同一套能力：<b>替换 / 提取 / 行操作 / 清理空白</b>，只是「规则的摆放方式」不同——能力完全等价，不存在哪个方案功能更少。输入固定为「选中的文字（没选区就用剪贴板）」，输出可选「粘贴替换」或「只写回剪贴板」。修改下方演示原文，或切换方案，直接试操作手感。</p>
 
   <div class="src-card">
     <div class="src-h">
@@ -151,7 +151,7 @@
   <div class="pane" id="paneB">
     <div class="scheme-head"><h2>常备预设</h2><span class="tag">最简单 · 日常首选</span><span class="pos">先给现成的，不够再写正则</span></div>
     <div class="dlg" id="panelB"></div>
-    <p class="scheme-note"><b>优点</b>：不写正则就能完成大部分日常清理；点一下加入、再点一下取消，配方顺序就是点击顺序，可随时上移下移；正则藏在「自定义规则」里，不吓人。<br><b>代价</b>：预设之外的个性化需求要点「自定义规则」才有输入框。</p>
+    <p class="scheme-note"><b>优点</b>：不写正则就能完成大部分日常清理；点一下加入、再点一下取消，配方顺序就是点击顺序，可随时上移下移；带参数的处理（每行加前缀、只留前 N 行、按关键词筛选）点进配方后会直接出现一个输入框。<br><b>能力</b>：与方案 A 完全等价——22 个常用预设覆盖全部行操作与清理动作；不够用时点「＋ 自定义规则」，四种类型（替换 / 提取 / 行操作 / 清理）都能自己写，类型还可在配方里随时切换。默认只是把参数和正则收起来了，不打扰日常使用。</p>
   </div>
 
   <div class="pane" id="paneC">
@@ -185,18 +185,28 @@ const PRESETS = {
   trimAll:{name:'去掉整段首尾空白',desc:'',step:{t:'preset',op:'trimAll'}},
   stripinvis:{name:'去除不可见字符',desc:'零宽字符、控制符',step:{t:'preset',op:'stripinvis'}},
   full2half:{name:'全角转半角',desc:'全角字母数字标点转半角',step:{t:'preset',op:'full2half'}},
+  half2full:{name:'半角转全角',desc:'半角字母数字标点转全角',step:{t:'preset',op:'half2full'}},
   stripHtml:{name:'去 HTML 标签',desc:'把 <p> 这类标签删掉',step:{t:'replace',on:true,rx:true,ci:true,all:true,find:'<[^>]+>',repl:''}},
   dropEmpty:{name:'删除空行',desc:'',step:{t:'lines',op:'dropEmpty'}},
   dedupe:{name:'行去重',desc:'删掉重复的行',step:{t:'lines',op:'dedupe'}},
   sortAsc:{name:'升序排序',desc:'按行排序',step:{t:'lines',op:'sortAsc'}},
+  sortDesc:{name:'降序排序',desc:'',step:{t:'lines',op:'sortDesc'}},
+  reverse:{name:'行倒序',desc:'上下颠倒',step:{t:'lines',op:'reverse'}},
+  prefix:{name:'每行前加内容',desc:'如：- ',argPh:'加在每行开头，如：- ',step:{t:'lines',op:'prefix',arg:'- '}},
+  suffix:{name:'每行后加内容',desc:'如：；',argPh:'加在每行末尾，如：；',step:{t:'lines',op:'suffix',arg:''}},
+  firstN:{name:'只保留前 N 行',desc:'填数字',argPh:'N',step:{t:'lines',op:'first',arg:'5'}},
+  lastN:{name:'只保留后 N 行',desc:'填数字',argPh:'N',step:{t:'lines',op:'last',arg:'5'}},
+  filterIn:{name:'只留含关键词的行',desc:'填关键词',argPh:'关键词（包含它的行保留）',step:{t:'lines',op:'filterIn',arg:''}},
+  filterOut:{name:'删含关键词的行',desc:'填关键词',argPh:'关键词（包含它的行删掉）',step:{t:'lines',op:'filterOut',arg:''}},
   extractLinks:{name:'提取网址',desc:'把所有 http(s) 链接挑出来',step:{t:'extract',on:true,find:'https?:\\/\\/[^\\s，。；、）)】\\]>"\']+',group:0,mode:'all',sep:'\\n',dedupe:true}},
   extractMails:{name:'提取邮箱',desc:'例：hello@example.com',step:{t:'extract',on:true,find:'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}',group:0,mode:'all',sep:'\\n',dedupe:true}},
   extractNums:{name:'提取数字',desc:'挑出所有数字',step:{t:'extract',on:true,find:'\\d+(?:\\.\\d+)?',group:0,mode:'all',sep:'，',dedupe:false}}
 };
 const PALETTE_GROUPS = [
   {name:'空白与换行', keys:['squeeze','joinlines','trimLines','trimAll','stripinvis']},
-  {name:'行整理', keys:['dropEmpty','dedupe','sortAsc']},
-  {name:'字符与网页', keys:['full2half','stripHtml']},
+  {name:'行整理', keys:['dropEmpty','dedupe','sortAsc','sortDesc','reverse']},
+  {name:'每行增删', keys:['prefix','suffix','firstN','lastN','filterIn','filterOut']},
+  {name:'字符与网页', keys:['full2half','half2full','stripHtml']},
   {name:'一键提取', keys:['extractLinks','extractMails','extractNums']}
 ];
 
@@ -435,24 +445,33 @@ function renderB(){
   if(!s.recipe.length) h += '<div class="empty">配方还是空的：点上面的常用处理，或在下面添加一条自定义规则</div>';
   s.recipe.forEach(function(it, i){
     const st = it.step;
-    const title = it.key ? PRESETS[it.key].name : (st.t === 'replace' ? '自定义替换' : '自定义提取');
+    const p = it.key ? PRESETS[it.key] : null;
+    const headTitle = it.key
+      ? '<span class="ri-title">' + esc(p.name) + '</span>' +
+        (p.desc ? '<span class="ri-desc">' + esc(p.desc) + '</span>' : '')
+      : '<select class="sel sel-type" data-idx="' + i + '" data-field="t" title="自定义规则的类型，可切换">' +
+          TYPES.map(function(tp){ return '<option value="' + tp[0] + '"' + (st.t===tp[0]?' selected':'') + '>' + tp[1] + '</option>'; }).join('') +
+        '</select><span class="ri-desc">自定义</span>';
     h += '<div class="recipe-item' + (st.on ? '' : ' off') + '">' +
       '<div class="ri-h">' +
         '<input type="checkbox" class="chk" data-idx="' + i + '" data-field="on" ' + (st.on?'checked':'') + ' title="启用这一步">' +
         '<span class="num">' + (i + 1) + '</span>' +
-        '<span class="ri-title">' + esc(title) + '</span>' +
-        (it.key && PRESETS[it.key].desc ? '<span class="ri-desc">' + esc(PRESETS[it.key].desc) + '</span>' : '') +
+        headTitle +
         '<span class="sp"></span>' +
         '<button class="ic" data-act="up" data-idx="' + i + '"' + (i===0?' disabled':'') + ' title="上移">↑</button>' +
         '<button class="ic" data-act="down" data-idx="' + i + '"' + (i===s.recipe.length-1?' disabled':'') + ' title="下移">↓</button>' +
         '<button class="ic ic-del" data-act="del" data-idx="' + i + '" title="移除">✕</button>' +
       '</div>' +
-      (it.key ? '' : '<div class="rule-b">' + fieldsHTML(st, i) + '</div>') +
+      (it.key
+        ? (p.argPh ? '<div class="rule-b"><div class="frow"><input class="inp" data-idx="' + i + '" data-field="arg" placeholder="' + esc(p.argPh) + '" value="' + esc(st.arg || '') + '"></div></div>' : '')
+        : '<div class="rule-b">' + fieldsHTML(st, i) + '</div>') +
     '</div>';
   });
-  h += '<div class="add-row"><span class="add-lbl">＋ 自定义规则（需要写正则）：</span>' +
+  h += '<div class="add-row"><span class="add-lbl">＋ 自定义规则（可自己写条件或正则）：</span>' +
       '<button class="btn btn-ghost" data-act="custom" data-t="replace">查找 / 正则替换</button>' +
       '<button class="btn btn-ghost" data-act="custom" data-t="extract">正则提取</button>' +
+      '<button class="btn btn-ghost" data-act="custom" data-t="lines">行操作</button>' +
+      '<button class="btn btn-ghost" data-act="custom" data-t="preset">清理空白</button>' +
     '</div></div>';
   h += outputHTML('B');
   el('#panelB').innerHTML = h;
