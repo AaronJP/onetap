@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OneTap · 文本处理块 · P1 轻逻辑演示</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 18px 60px;background:#eef2f8;color:#1f2d3d;
+    font:13px/1.55 "Noto Sans CJK SC","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+  .wrap{max-width:820px;margin:0 auto}
+  h1{font-size:19px;margin:0 0 5px;color:#16324f}
+  .lead{margin:0 0 16px;color:#5a6b80;font-size:12.5px;line-height:1.8}
+  .lead b{color:#2f6fd0}
+  /* 原文区 */
+  .src-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+  .src-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:#5a6b80}
+  .src-h b{color:#1f2d3d;font-size:12.5px;margin-right:2px}
+  .src-h .sp{flex:1}
+  #src{width:100%;min-height:104px;resize:vertical;border:1px solid #d7dee7;border-radius:8px;
+    padding:9px 11px;font:12.5px/1.6 ui-monospace,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
+    color:#25384d;background:#fafbfd;outline:none;display:block}
+  #src:focus{border-color:#6aa6f5;background:#fff;box-shadow:0 0 0 2px rgba(47,111,208,.12)}
+  .src-f{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:6px;font-size:11.5px;color:#8492a3}
+  /* 场景按钮 */
+  .scen-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .scen{border:1px solid #d7dee7;background:#fff;color:#33475b;border-radius:10px;padding:6px 11px;
+    font:inherit;font-size:12px;cursor:pointer;text-align:left;line-height:1.4}
+  .scen small{display:block;color:#8492a3;font-size:10.5px;margin-top:1px;font-weight:400}
+  .scen:hover{border-color:#6aa6f5}
+  .scen.on{border-color:#2f6fd0;background:#e8f1ff;color:#1d4f9c;box-shadow:0 0 0 2px rgba(47,111,208,.12)}
+  .scen.on small{color:#4d77b5}
+  /* 编辑窗 */
+  .dlg{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px 15px;
+    box-shadow:0 8px 24px rgba(31,45,61,.07)}
+  .sec{margin-bottom:13px}
+  .sec-h{font-size:12px;font-weight:700;color:#33475b;margin-bottom:7px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .sec-note{font-weight:400;font-size:11px;color:#8492a3}
+  .num{width:18px;height:18px;border-radius:50%;background:#dbe8fb;color:#2f6fd0;font-size:11px;
+    font-weight:700;display:grid;place-items:center;flex:none}
+  .chk{accent-color:#2f6fd0;margin:0;cursor:pointer}
+  .sel,.inp{font:inherit;font-size:12.5px;color:#1f2d3d;border:1px solid #d7dee7;border-radius:7px;
+    padding:5px 8px;background:#fff;outline:none;min-width:0}
+  .sel:focus,.inp:focus{border-color:#6aa6f5;box-shadow:0 0 0 2px rgba(47,111,208,.12)}
+  .sel{padding-right:4px}
+  .sel-type{font-weight:700;color:#1d4f9c}
+  .sp{flex:1}
+  .ic{border:none;background:transparent;width:22px;height:22px;border-radius:6px;font-size:11.5px;
+    color:#66788c;cursor:pointer;display:grid;place-items:center;padding:0;flex:none}
+  .ic:hover:not(:disabled){background:#e3edfb;color:#2f6fd0}
+  .ic:disabled{opacity:.3;cursor:default}
+  .ic-del:hover{background:#fde8e6;color:#c0392b}
+  .frow{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+  .frow+.frow{margin-top:7px}
+  .frow .inp{flex:1;min-width:110px}
+  .arr{color:#98a6b5;flex:none}
+  .ck{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#4a5d70;cursor:pointer;white-space:nowrap}
+  .ck input{accent-color:#2f6fd0;margin:0}
+  .tip{font-size:11px;color:#90a0b2}
+  .inp-mono{font-family:ui-monospace,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace}
+  .inp.num{flex:none;width:50px;padding:4px 6px}
+  .btn{font:inherit;font-size:12px;border-radius:8px;padding:5px 10px;cursor:pointer;border:1px solid transparent}
+  .btn-ghost{border-color:#d7dee7;background:#fff;color:#33475b}
+  .btn-ghost:hover{border-color:#6aa6f5;color:#2f6fd0;background:#f5f9ff}
+  .btn-primary{background:#2f6fd0;color:#fff;font-weight:700;padding:7px 16px}
+  .btn-primary:hover{background:#1d5bb8}
+  .btn-ghost.on{border-color:#2f6fd0;background:#e8f1ff;color:#1d4f9c}
+  .chip{font:inherit;font-size:12px;border:1px solid #d7dee7;background:#fff;color:#33475b;
+    border-radius:99px;padding:4px 11px;cursor:pointer}
+  .chip:hover{border-color:#6aa6f5;color:#2f6fd0}
+  .chip.on{background:#e8f1ff;border-color:#2f6fd0;color:#1d4f9c;font-weight:700}
+  .pick-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .add-pick{max-width:230px;color:#1d4f9c;font-weight:700;background:#f5f9ff;border-color:#b9cff0;cursor:pointer}
+  .add-pick:hover{border-color:#6aa6f5}
+  .recipe-item{border:1px solid #dfe6ef;border-radius:10px;margin-bottom:8px;overflow:hidden;background:#fbfcfe}
+  .recipe-item.off{opacity:.55}
+  .ri-h{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#f4f7fb;flex-wrap:nowrap}
+  .rule-b{padding:9px 10px 10px;border-top:1px solid #e6ecf3}
+  .ri-title{font-weight:700;color:#25384d;font-size:12.5px;white-space:nowrap}
+  .ri-desc{font-size:11px;color:#8492a3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .empty{font-size:12px;color:#9aa8b6;padding:10px;border:1px dashed #d7dee7;border-radius:9px;text-align:center}
+  /* 状态徽标 */
+  .st{font-size:10.5px;line-height:1.5;padding:1px 6px;border-radius:99px;white-space:nowrap;
+    border:1px solid transparent;flex:none}
+  .st:empty{display:none}
+  .st-run{background:#e9f7ee;color:#1c7c46;border-color:#bfe6cf}
+  .st-skip{background:#fdf3e0;color:#9a6408;border-color:#f2d9a8}
+  .st-off{background:#f0f2f5;color:#8492a3;border-color:#e0e5ec}
+  .st-err{background:#fdecea;color:#b03a2e;border-color:#f6c9c3}
+  .st-then{background:#e8f1ff;color:#1d4f9c;border-color:#b9cff0}
+  .st-else{background:#f3ecfb;color:#6b3fa0;border-color:#dccdf2}
+  .st-untaken{background:#f6f8fb;color:#a3b0bf;border-color:#e8edf3}
+  /* 条件开关 */
+  .cond-chip{font:inherit;font-size:11px;line-height:1.5;border:1px solid #d7dee7;background:#fff;color:#6a7b8e;
+    border-radius:99px;padding:2px 8px;cursor:pointer;white-space:nowrap;flex:none}
+  .cond-chip:hover{border-color:#6aa6f5;color:#2f6fd0}
+  .cond-chip.on{background:#e8f1ff;border-color:#7ea9e8;color:#1d4f9c;font-weight:700}
+  .cond-row{display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:7px 10px;background:#f7faff;
+    border-bottom:1px solid #e6ecf3}
+  .cond-lbl{font-size:11.5px;color:#5a6b80;font-weight:700;white-space:nowrap}
+  .cond-row .inp{flex:1;min-width:130px}
+  /* 模板 */
+  .tpl-area{width:100%;resize:vertical;min-height:60px;line-height:1.6;padding:7px 9px;display:block}
+  .ph-row{gap:5px}
+  .ph{font:11.5px/1.3 ui-monospace,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
+    border:1px solid #d7dee7;background:#f7f9fc;color:#2f6fd0;border-radius:6px;padding:2px 7px;cursor:pointer}
+  .ph:hover{background:#e8f1ff;border-color:#7ea9e8}
+  /* 对照表 */
+  .tbl-row{display:flex;gap:7px;align-items:center;margin-bottom:6px}
+  .tbl-row .inp{flex:1;min-width:90px}
+  /* 如果 / 否则 */
+  .if-wrap{display:flex;flex-direction:column;gap:8px}
+  .branch{border:1px solid #dfe6ef;border-radius:9px;background:#fff;padding:7px 8px 8px}
+  .branch.then{border-left:3px solid #4c9f70;background:#f7fcf9}
+  .branch.else{border-left:3px solid #a07bd0;background:#fbf8fe}
+  .branch-h{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+  .b-tag{font-size:11.5px;font-weight:700;color:#25384d;white-space:nowrap}
+  .b-sub{font-size:10.5px;color:#8492a3}
+  .b-add{max-width:170px;font-size:11.5px;padding:3px 6px}
+  .b-empty{font-size:11px;color:#9aa8b6;padding:3px 2px}
+  .bstp{border:1px solid #e2e8f0;border-radius:8px;background:#fff;margin-bottom:6px;overflow:hidden}
+  .bstp:last-child{margin-bottom:0}
+  .bstp.off{opacity:.55}
+  .bstp-h{display:flex;align-items:center;gap:5px;padding:4px 6px;background:#f4f7fb;flex-wrap:wrap}
+  .bstp-h .num{width:16px;height:16px;font-size:10px}
+  .bstp-h .ri-title{font-size:12px}
+  .bstp-h .sel-type{font-size:11.5px;padding:2px 4px}
+  .bstp-b{padding:7px 8px 8px;border-top:1px solid #e9eef4}
+  .bstp .cond-row{padding:6px 8px}
+  .bstp .sel,.bstp .inp{font-size:12px}
+  /* 输出与预览 */
+  .out-row{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .rd{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:#33475b;cursor:pointer}
+  .rd input{accent-color:#2f6fd0;margin:0}
+  .preview{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:4px 0 2px}
+  @media(max-width:560px){.preview{grid-template-columns:1fr}}
+  .pv{border:1px solid #e1e8f0;border-radius:9px;overflow:hidden;background:#fafbfd}
+  .pv-h{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#7b8b9c;
+    padding:5px 9px;background:#f1f5fa;border-bottom:1px solid #e6ecf3}
+  .pv pre{margin:0;padding:8px 10px;min-height:86px;max-height:190px;overflow:auto;
+    font:12px/1.6 ui-monospace,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
+    white-space:pre-wrap;word-break:break-word;color:#25384d}
+  .err{display:none;margin-top:7px;font-size:12px;color:#b03a2e;background:#fdeeec;
+    border:1px solid #f6c9c3;border-radius:8px;padding:6px 10px}
+  .run-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:11px}
+  .run-tip{font-size:11px;color:#90a0b2}
+  /* 说明卡 */
+  .note-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:13px 15px;margin-top:14px}
+  .note-card h3{font-size:13px;margin:0 0 8px;color:#16324f}
+  .note-card ul{margin:0 0 12px;padding-left:18px;color:#4a5d70;font-size:12.5px;line-height:1.85}
+  .note-card ul b{color:#1d4f9c}
+  .ph-tbl{width:100%;border-collapse:collapse;font-size:12px}
+  .ph-tbl th,.ph-tbl td{border-top:1px solid #e6ecf3;padding:5px 8px;text-align:left;vertical-align:top;color:#4a5d70}
+  .ph-tbl th{color:#5a6b80;font-weight:700;background:#f6f8fb;border-top:none}
+  .ph-tbl code{font-family:ui-monospace,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;color:#1d4f9c;font-size:11.5px}
+  .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(10px);
+    background:rgba(30,45,62,.94);color:#fff;font-size:12.5px;padding:9px 16px;border-radius:10px;
+    opacity:0;pointer-events:none;transition:.22s;z-index:50;max-width:86vw}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>OneTap · 文本处理块 — P1 轻逻辑演示</h1>
+  <p class="lead">P0 已经实现「替换 / 提取 / 行操作 / 清理 + 配方 + 试运行」；这一页演示 <b>P1 要补的 5 件事</b>：<b>模板与占位符</b>、<b>每步条件开关</b>、<b>一层如果/否则</b>、<b>字面替换对照表</b>、<b>追加输出</b>。点场景按钮直接看效果，也可以自己加步骤、改条件——每一步右侧的小徽标会实时显示它是「执行 / 条件不满足 / 已停用 / 未走分支」。</p>
+
+  <div class="src-card">
+    <div class="src-h">
+      <b>演示原文</b><span>相当于：当前选中的文字 / 剪贴板内容（可直接改）</span>
+      <span class="sp"></span>
+      <span id="sampleBtns" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
+    </div>
+    <textarea id="src" spellcheck="false"></textarea>
+    <div class="src-f"><span id="srcStat"></span><span>演示环境不会改动你的真实选区或剪贴板</span></div>
+  </div>
+
+  <div class="scen-row" id="scenRow"></div>
+  <div class="dlg" id="panel"></div>
+
+  <div class="note-card">
+    <h3>P1 这五件事分别解决什么</h3>
+    <ul>
+      <li><b>模板与占位符</b>：新增「模板输出」步骤，把当前文字、原文、匹配分组、行数、日期套进一段话里，不用自己管变量（替代 Quicker 的「赋值 + 组合成文本」）。</li>
+      <li><b>每步条件开关</b>：每一步都能设「仅当 包含 / 不包含 / 匹配正则 / 不匹配正则 / 为空 / 不为空 / 字数 &gt; N / 行数 &gt; N」才执行；不满足就跳过这一步，后面的步骤照常。</li>
+      <li><b>一层如果/否则</b>：新增「如果 / 否则」步骤，条件成立走「然后」分支，不成立走「否则」分支；分支里可放任意普通步骤，但不再嵌套第二层。</li>
+      <li><b>字面替换对照表</b>：一行一对「查找 → 替换」，按字面从上到下批量替换（不必写正则），可忽略大小写。</li>
+      <li><b>追加输出</b>：除「直接替换选区 / 只写回剪贴板」外，新增「追加到选中文字末尾」——原文保留，结果另起一行接上。</li>
+    </ul>
+    <h3>模板占位符</h3>
+    <table class="ph-tbl">
+      <tr><th style="width:150px">占位符</th><th>含义</th></tr>
+      <tr><td><code>{text}</code></td><td>进入模板这一步时的当前文字（经过前面步骤处理后的结果）</td></tr>
+      <tr><td><code>{input}</code></td><td>触发块时读到的原始文字（选区 / 剪贴板的原文，不会被前面的步骤改掉）</td></tr>
+      <tr><td><code>{match}</code></td><td>最近一次正则替换 / 正则提取的第一个匹配整体</td></tr>
+      <tr><td><code>{match:1}</code></td><td>同一匹配里的第 1 个括号分组（最多到 <code>{match:9}</code>，没有则为空）</td></tr>
+      <tr><td><code>{lines}</code> / <code>{chars}</code></td><td>当前文字的行数 / 字数</td></tr>
+      <tr><td><code>{date}</code> / <code>{time}</code></td><td>今天日期（如 2027-01-01）/ 当前时间（时:分）</td></tr>
+      <tr><td><code>{{</code> / <code>}}</code></td><td>输出字面花括号 <code>{</code> / <code>}</code></td></tr>
+    </table>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 基础数据 ================= */
+const TYPES = [['replace','查找 / 正则替换'],['extract','正则提取'],['lines','行操作'],['preset','清理空白']];
+const P1_TYPES = [['template','模板输出'],['table','字面替换对照表']];
+const CUSTOM_TYPES = TYPES.concat(P1_TYPES);
+const LINE_OPS = {
+  dropEmpty:['删除空行',false], trim:['每行去首尾空白',false], dedupe:['行去重',false],
+  sortAsc:['升序排序',false], sortDesc:['降序排序',false], reverse:['行倒序',false],
+  filterIn:['只保留含关键词的行',true], filterOut:['删除含关键词的行',true],
+  prefix:['每行前加内容',true], suffix:['每行后加内容',true],
+  first:['只保留前 N 行',true], last:['只保留后 N 行',true]
+};
+const ARG_PH = {filterIn:'关键词（包含它的行保留）', filterOut:'关键词（包含它的行删掉）',
+  prefix:'加在每行开头，如：- ', suffix:'加在每行末尾', first:'N', last:'N'};
+const PRESET_OPS = {squeeze:'压缩连续空格', joinlines:'智能合并换行', trimAll:'去掉整段首尾空白',
+  stripinvis:'去除不可见字符', full2half:'全角转半角', half2full:'半角转全角'};
+const SEPS = [['\\n','换行分隔'],[' ','空格分隔'],['，','逗号分隔'],['','直接相连']];
+
+const PRESETS = {
+  squeeze:{name:'压缩连续空格',desc:'多个空格合并成一个',step:{t:'preset',op:'squeeze'}},
+  joinlines:{name:'智能合并换行',desc:'断行接成一段，中文不加空格',step:{t:'preset',op:'joinlines'}},
+  trimLines:{name:'每行去首尾空白',desc:'删掉行首行尾的空格',step:{t:'lines',op:'trim'}},
+  trimAll:{name:'去掉整段首尾空白',desc:'',step:{t:'preset',op:'trimAll'}},
+  stripinvis:{name:'去除不可见字符',desc:'零宽字符、控制符',step:{t:'preset',op:'stripinvis'}},
+  full2half:{name:'全角转半角',desc:'全角字母数字标点转半角',step:{t:'preset',op:'full2half'}},
+  half2full:{name:'半角转全角',desc:'半角字母数字标点转全角',step:{t:'preset',op:'half2full'}},
+  stripHtml:{name:'去 HTML 标签',desc:'把 <p> 这类标签删掉',step:{t:'replace',on:true,rx:true,ci:true,all:true,find:'<[^>]+>',repl:''}},
+  dropEmpty:{name:'删除空行',desc:'',step:{t:'lines',op:'dropEmpty'}},
+  dedupe:{name:'行去重',desc:'删掉重复的行',step:{t:'lines',op:'dedupe'}},
+  sortAsc:{name:'升序排序',desc:'按行排序',step:{t:'lines',op:'sortAsc'}},
+  sortDesc:{name:'降序排序',desc:'',step:{t:'lines',op:'sortDesc'}},
+  reverse:{name:'行倒序',desc:'上下颠倒',step:{t:'lines',op:'reverse'}},
+  prefix:{name:'每行前加内容',desc:'如：- ',argPh:'加在每行开头，如：- ',step:{t:'lines',op:'prefix',arg:'- '}},
+  suffix:{name:'每行后加内容',desc:'如：；',argPh:'加在每行末尾，如：；',step:{t:'lines',op:'suffix',arg:''}},
+  firstN:{name:'只保留前 N 行',desc:'填数字',argPh:'N',step:{t:'lines',op:'first',arg:'5'}},
+  lastN:{name:'只保留后 N 行',desc:'填数字',argPh:'N',step:{t:'lines',op:'last',arg:'5'}},
+  filterIn:{name:'只留含关键词的行',desc:'填关键词',argPh:'关键词（包含它的行保留）',step:{t:'lines',op:'filterIn',arg:''}},
+  filterOut:{name:'删含关键词的行',desc:'填关键词',argPh:'关键词（包含它的行删掉）',step:{t:'lines',op:'filterOut',arg:''}},
+  extractLinks:{name:'提取网址',desc:'把所有 http(s) 链接挑出来',step:{t:'extract',on:true,find:'https?:\\/\\/[^\\s，。；、）)】\\]>"\']+',group:0,mode:'all',sep:'\\n',dedupe:true}},
+  extractMails:{name:'提取邮箱',desc:'例：hello@example.com',step:{t:'extract',on:true,find:'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}',group:0,mode:'all',sep:'\\n',dedupe:true}},
+  extractNums:{name:'提取数字',desc:'挑出所有数字',step:{t:'extract',on:true,find:'\\d+(?:\\.\\d+)?',group:0,mode:'all',sep:'，',dedupe:false}}
+};
+const PALETTE_GROUPS = [
+  {name:'空白与换行', keys:['squeeze','joinlines','trimLines','trimAll','stripinvis']},
+  {name:'行整理', keys:['dropEmpty','dedupe','sortAsc','sortDesc','reverse']},
+  {name:'每行增删', keys:['prefix','suffix','firstN','lastN','filterIn','filterOut']},
+  {name:'字符与网页', keys:['full2half','half2full','stripHtml']},
+  {name:'一键提取', keys:['extractLinks','extractMails','extractNums']}
+];
+const QUICK_KEYS = ['squeeze','dropEmpty','joinlines','extractLinks'];
+
+/* P1：模板占位符 */
+const PLACEHOLDERS = [
+  ['{text}','进入这一步时的当前文字'],
+  ['{input}','触发块时的原始文字（选区 / 剪贴板）'],
+  ['{match}','最近一次正则替换 / 提取的第一个匹配'],
+  ['{match:1}','同一匹配里的第 1 个括号分组'],
+  ['{lines}','当前文字的行数'],
+  ['{chars}','当前文字的字符数'],
+  ['{date}','今天的日期，如 2027-01-01'],
+  ['{time}','当前时间，时:分']
+];
+
+/* P1：每步条件（也用于如果/否则） */
+const COND_TYPES = [
+  ['always','总是执行'],
+  ['contains','仅当 包含…'],
+  ['notContains','仅当 不包含…'],
+  ['regex','仅当 匹配正则…'],
+  ['notRegex','仅当 不匹配正则…'],
+  ['empty','仅当 为空'],
+  ['notEmpty','仅当 不为空'],
+  ['longer','仅当 字数 > N'],
+  ['linesOver','仅当 行数 > N']
+];
+const IF_COND_TYPES = COND_TYPES.slice(1);
+const COND_ARG = ['contains','notContains','regex','notRegex','longer','linesOver'];
+const COND_PH = {contains:'关键词，如：http', notContains:'关键词，如：参考', regex:'正则，如：https?://',
+  notRegex:'正则，如：^\\s*$', longer:'字符数，如：200', linesOver:'行数，如：8'};
+
+/* 示例原文 */
+const SAMPLES = [
+  ['链接清单',
+    'https://cn.bing.com/search?q=onetap\n  https://github.com/AaronJP/onetap  \nhttps://github.com/AaronJP/onetap\nhttps://aaronjp.github.io/onetap/\n'],
+  ['会议记录',
+    '\u3000\u3000会议记录 · 2027-01-01\n\n参会：张三、李四、王五\n\n摘要：本季度重点推进 OneTap 面板\n决定：每周五下午同步进度，  会议改到周一\n\n链接：https://github.com/AaronJP/onetap\n\n备注：请提前准备周报\n'],
+  ['术语草稿',
+    '周会纪要：QA 反馈本周 ASAP 要修复的两个问题，OK 后同步给产品。\n\n下周安排：周会照常，ASAP 提交测试报告，qa 结果已确认。'],
+  ['无链接短文',
+    '您好，关于您反馈的登录问题，我们已经记录并转交技术同学处理。\n预计 1-2 个工作日内回复您，感谢理解。'],
+  ['订单消息',
+    '您好，您的订单：A-1024 已发货，预计明天送达，请注意查收。']
+];
+
+/* ================= 工具函数 ================= */
+function el(sel){ return document.querySelector(sel); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function escRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function cut(v, n){ v = String(v==null?'':v); return v.length > n ? v.slice(0, n) + '…' : v; }
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+function todayStr(){ const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function nowStr(){ const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+
+function newStep(t){
+  if(t === 'replace') return {t:'replace', on:true, find:'', repl:'', rx:false, ci:true, all:true};
+  if(t === 'extract') return {t:'extract', on:true, find:'', group:0, mode:'all', sep:'\\n', dedupe:true};
+  if(t === 'lines') return {t:'lines', on:true, op:'dropEmpty', arg:''};
+  if(t === 'template') return {t:'template', on:true, tpl:''};
+  if(t === 'table') return {t:'table', on:true, rows:[{find:'', repl:''},{find:'', repl:''}], ci:true};
+  if(t === 'if') return {t:'if', on:true, cond:{type:'contains', arg:''}, then:[], else:[]};
+  return {t:'preset', on:true, op:'squeeze'};
+}
+function mkPreset(key, extra){
+  return Object.assign(clone(PRESETS[key].step), {on:true, key:key, cond:null}, extra || {});
+}
+function mkStep(obj){
+  return Object.assign(newStep(obj.t), {on:true, cond:null}, obj);
+}
+
+/* ================= 条件判断与文本处理引擎 ================= */
+function evalCond(c, text){
+  if(!c || !c.type || c.type === 'always') return true;
+  const arg = c.arg == null ? '' : String(c.arg);
+  switch(c.type){
+    case 'contains': return text.indexOf(arg) >= 0;
+    case 'notContains': return text.indexOf(arg) < 0;
+    case 'regex':
+      try { return new RegExp(arg, 'm').test(text); }
+      catch(e){ throw new Error('条件里的正则写错：' + e.message); }
+    case 'notRegex':
+      try { return !new RegExp(arg, 'm').test(text); }
+      catch(e){ throw new Error('条件里的正则写错：' + e.message); }
+    case 'empty': return text === '';
+    case 'notEmpty': return text !== '';
+    case 'longer': return text.length > (parseInt(arg, 10) || 0);
+    case 'linesOver': return (text === '' ? 0 : text.split(/\r?\n/).length) > (parseInt(arg, 10) || 0);
+  }
+  return true;
+}
+
+function captureMatch(re, text, st){
+  try{
+    const m = new RegExp(re.source, re.flags.replace(/g/g, '')).exec(text);
+    if(m) st.match = Array.prototype.slice.call(m);
+  }catch(e){}
+}
+
+function renderTemplate(tpl, text, st){
+  return String(tpl || '').replace(/\{\{|\}\}|\{([a-zA-Z]+)(?::(\d))?\}/g, function(all, name, g){
+    if(all === '{{') return '{';
+    if(all === '}}') return '}';
+    const key = name.toLowerCase();
+    if(key === 'text') return text;
+    if(key === 'input') return st.input;
+    if(key === 'lines') return String(text === '' ? 0 : text.split(/\r?\n/).length);
+    if(key === 'chars') return String(text.length);
+    if(key === 'date') return todayStr();
+    if(key === 'time') return nowStr();
+    if(key === 'match'){
+      if(!st.match) return '';
+      const n = g ? parseInt(g, 10) : 0;
+      return (st.match[n] === undefined || st.match[n] === null) ? '' : st.match[n];
+    }
+    return all; /* 不认识的占位符原样保留 */
+  });
+}
+
+function applyStep(text, s, st){
+  if(s.t === 'replace'){
+    const src = s.find || '';
+    if(src === '') return text;
+    if(s.rx){
+      const base = new RegExp(src, s.ci ? 'i' : '');
+      const m = base.exec(text);
+      if(m) st.match = Array.prototype.slice.call(m);
+      const re = new RegExp(src, (s.all ? 'g' : '') + (s.ci ? 'i' : ''));
+      return text.replace(re, s.repl || '');
+    }
+    const re = new RegExp(escRe(src), (s.all ? 'g' : '') + (s.ci ? 'i' : ''));
+    const m = new RegExp(escRe(src), s.ci ? 'i' : '').exec(text);
+    if(m) st.match = [m[0]];
+    return text.replace(re, function(){ return s.repl || ''; });
+  }
+  if(s.t === 'extract'){
+    const src = s.find || '';
+    if(src === '') return text;
+    const re = new RegExp(src, 'g');
+    const g = s.group | 0;
+    let out = [], m, guard = 0;
+    while((m = re.exec(text)) !== null){
+      if(!st.match) st.match = Array.prototype.slice.call(m);
+      if(m[0] === '') re.lastIndex++;
+      const v = g < m.length && m[g] !== undefined ? m[g] : '';
+      if(v !== '') out.push(v);
+      if(s.mode === 'first') break;
+      if(++guard > 20000) break;
+    }
+    if(s.dedupe) out = out.filter(function(v, i, a){ return a.indexOf(v) === i; });
+    const sep = s.sep === '\\n' ? '\n' : (s.sep === '' ? '' : s.sep);
+    return out.join(sep);
+  }
+  if(s.t === 'lines'){
+    let lines = text.split(/\r?\n/);
+    const arg = s.arg || '';
+    const n = parseInt(arg, 10) || 0;
+    switch(s.op){
+      case 'dropEmpty': lines = lines.filter(function(l){ return l.trim() !== ''; }); break;
+      case 'trim': lines = lines.map(function(l){ return l.trim(); }); break;
+      case 'dedupe': { const seen = {}; lines = lines.filter(function(l){ if(seen[l]) return false; seen[l] = 1; return true; }); break; }
+      case 'sortAsc': lines = lines.slice().sort(function(a,b){ return a.localeCompare(b, 'zh'); }); break;
+      case 'sortDesc': lines = lines.slice().sort(function(a,b){ return b.localeCompare(a, 'zh'); }); break;
+      case 'reverse': lines = lines.slice().reverse(); break;
+      case 'filterIn': lines = lines.filter(function(l){ return l.indexOf(arg) >= 0; }); break;
+      case 'filterOut': lines = lines.filter(function(l){ return l.indexOf(arg) < 0; }); break;
+      case 'prefix': lines = lines.map(function(l){ return l === '' ? '' : arg + l; }); break;
+      case 'suffix': lines = lines.map(function(l){ return l === '' ? '' : l + arg; }); break;
+      case 'first': lines = lines.slice(0, n); break;
+      case 'last': lines = n > 0 ? lines.slice(-n) : []; break;
+    }
+    return lines.join('\n');
+  }
+  if(s.t === 'preset'){
+    if(s.op === 'squeeze') return text.replace(/[ \t\u3000]+/g, ' ');
+    if(s.op === 'joinlines'){
+      const parts = text.split(/\r?\n/).map(function(l){ return l.trim(); }).filter(function(l){ return l !== ''; });
+      if(!parts.length) return '';
+      let out = parts[0];
+      const isCJK = function(c){ return /[\u3000-\u303F\u3400-\u9FFF\uFF00-\uFFEF]/.test(c); };
+      for(let i = 1; i < parts.length; i++){
+        const a = out.slice(-1), b = parts[i][0];
+        out += ((isCJK(a) || isCJK(b)) ? '' : ' ') + parts[i];
+      }
+      return out;
+    }
+    if(s.op === 'trimAll') return text.trim();
+    if(s.op === 'stripinvis') return text.replace(/[\u200B-\u200D\uFEFF\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+    if(s.op === 'full2half') return text.replace(/[\uFF01-\uFF5E]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/\u3000/g, ' ');
+    if(s.op === 'half2full') return text.replace(/[\x21-\x7E]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) + 0xFEE0); });
+    return text;
+  }
+  if(s.t === 'table'){
+    let out = text;
+    (s.rows || []).forEach(function(r){
+      const f = r.find || '';
+      if(f === '') return;
+      const re = new RegExp(escRe(f), s.ci ? 'gi' : 'g');
+      out = out.replace(re, function(){ return r.repl || ''; });
+    });
+    return out;
+  }
+  if(s.t === 'template'){
+    return renderTemplate(s.tpl || '', text, st);
+  }
+  return text;
+}
+
+/* 按顺序执行，返回 {text, error, trace}；trace 与步骤一一对应，记录每步本次状态 */
+function runList(list, st, tr, prefix){
+  for(let i = 0; i < list.length; i++){
+    const s = list[i];
+    const e = {status: 'run'};
+    tr.push(e);
+    const at = prefix ? prefix + '第 ' + (i + 1) + ' 步）' : '第 ' + (i + 1) + ' 步';
+    if(s.on === false){ e.status = 'off'; continue; }
+    try {
+      if(s.t === 'if'){
+        const branch = evalCond(s.cond, st.text) ? 'then' : 'else';
+        e.status = branch;
+        e.thenTr = [];
+        e.elseTr = [];
+        const subPrefix = at + '（' + (branch === 'then' ? '然后分支' : '否则分支');
+        runList(branch === 'then' ? (s.then || []) : (s.else || []), st, branch === 'then' ? e.thenTr : e.elseTr, subPrefix);
+        continue;
+      }
+      if(!evalCond(s.cond, st.text)){ e.status = 'skip'; continue; }
+      st.text = applyStep(st.text, s, st);
+    } catch(err){
+      if(e.status === 'run') e.status = 'error';
+      if(err && err._wrapped) throw err;
+      const ne = new Error(at + '出错：' + (err && err.message ? err.message : String(err)));
+      ne._wrapped = true;
+      throw ne;
+    }
+  }
+}
+function runPipeline(text, steps){
+  const st = {input: text, text: text, match: null};
+  const trace = [];
+  try {
+    runList(steps || [], st, trace, '');
+    return {text: st.text, error: null, trace: trace};
+  } catch(err){
+    return {text: st.text, error: err.message, trace: trace};
+  }
+}
+
+/* ================= P1 场景配方 ================= */
+const SCENARIOS = [
+  {name:'模板 · 链接成稿', desc:'提取 → 加前缀 → 模板套抬头', sample:0, out:'paste', recipe:[
+    mkPreset('extractLinks'),
+    mkPreset('prefix', {arg:'- '}),
+    mkStep({t:'template', tpl:'共 {lines} 条链接（整理于 {date}）：\n{text}'})
+  ]},
+  {name:'对照表 · 术语统一', desc:'字面查找 → 替换表，忽略大小写', sample:2, out:'paste', recipe:[
+    mkPreset('dropEmpty'),
+    mkStep({t:'table', ci:true, rows:[
+      {find:'周会', repl:'每周例会'},
+      {find:'QA', repl:'测试'},
+      {find:'ASAP', repl:'尽快'},
+      {find:'OK', repl:'好的'}
+    ]})
+  ]},
+  {name:'条件开关 · 长文才截断', desc:'有多余空白才压缩 / 行数超过 4 才截断', sample:1, out:'paste', recipe:[
+    mkPreset('trimLines'),
+    mkPreset('dropEmpty'),
+    mkPreset('squeeze', {cond:{type:'regex', arg:'[ \u3000]{2,}'}}),
+    mkPreset('firstN', {arg:'3', cond:{type:'linesOver', arg:'4'}})
+  ]},
+  {name:'如果/否则 · 有链接就提取', desc:'一层分支：没链接时走「否则」', sample:0, out:'paste', recipe:[
+    mkStep({t:'if', cond:{type:'contains', arg:'http'}, then:[
+      mkPreset('extractLinks'),
+      mkPreset('prefix', {arg:'- '})
+    ], else:[
+      mkStep({t:'template', tpl:'（这段文字里没有链接，原文如下）\n{input}'})
+    ]})
+  ]},
+  {name:'模板 · match 分组', desc:'{match:1} 取上次提取的第 1 个分组', sample:4, out:'copy', recipe:[
+    mkStep({t:'extract', find:'订单[:：]\\s*([A-Z]-\\d+)', group:1, mode:'first', sep:'\\n', dedupe:false}),
+    mkStep({t:'template', tpl:'【订单登记】\n订单号：{match:1}\n原文：{input}\n登记日期：{date}'})
+  ]}
+];
+
+/* ================= 展示辅助 ================= */
+function badgeInfo(status){
+  switch(status){
+    case 'run': return ['执行', 'st-run', '条件成立，这一步执行了'];
+    case 'skip': return ['条件不满足', 'st-skip', '执行条件不成立，这一步被跳过'];
+    case 'off': return ['已停用', 'st-off', '这一步被取消勾选'];
+    case 'error': return ['出错', 'st-err', '这一步执行出错'];
+    case 'then': return ['走「然后」', 'st-then', '如果条件成立，走「然后」分支'];
+    case 'else': return ['走「否则」', 'st-else', '如果条件不成立，走「否则」分支'];
+    case 'untaken': return ['未走', 'st-untaken', '本次没有走这个分支'];
+  }
+  return ['', '', ''];
+}
+function badgeHTML(path, status){
+  const i = badgeInfo(status);
+  return '<span class="st ' + i[1] + '" data-badge="' + path + '"' + (i[2] ? ' title="' + esc(i[2]) + '"' : '') + '>' + esc(i[0]) + '</span>';
+}
+function condLabel(c){
+  if(!c || !c.type || c.type === 'always') return '总是';
+  const a = (c.arg === undefined || c.arg === '') ? '' : cut(c.arg, 9);
+  switch(c.type){
+    case 'contains': return a ? '仅当 含「' + a + '」' : '仅当 含…';
+    case 'notContains': return a ? '仅当 不含「' + a + '」' : '仅当 不含…';
+    case 'regex': return a ? '仅当 匹配 /' + a + '/' : '仅当 匹配…';
+    case 'notRegex': return a ? '仅当 不匹配 /' + a + '/' : '仅当 不匹配…';
+    case 'empty': return '仅当 为空';
+    case 'notEmpty': return '仅当 不为空';
+    case 'longer': return '仅当 字数 > ' + (c.arg || 0);
+    case 'linesOver': return '仅当 行数 > ' + (c.arg || 0);
+  }
+  return '总是';
+}
+function stat(t){
+  const lines = t === '' ? 0 : t.split(/\r?\n/).length;
+  return t.length + ' 字符 · ' + lines + ' 行';
+}
+
+/* ================= 状态 ================= */
+const S = {recipe: [], out: 'paste', keep: true, openCond: '', scenario: 0};
+let lastRes = {text: '', error: null, trace: []};
+
+function parentList(path){
+  const p = String(path).split('.');
+  if(p.length === 1) return S.recipe;
+  const ps = S.recipe[+p[0]];
+  if(!ps) return null;
+  return ps[p[1]] || null;
+}
+function stepAt(path){
+  const p = String(path).split('.');
+  let list = null;
+  if(p.length === 1) list = S.recipe;
+  else if(p.length === 3){ const ps = S.recipe[+p[0]]; list = ps ? ps[p[1]] : null; }
+  if(!list) return null;
+  return list[+(p.length === 1 ? p[0] : p[2])] || null;
+}
+
+/* ================= 片段渲染 ================= */
+function condChipHTML(st, path){
+  if(st.t === 'if') return '';
+  const active = !!(st.cond && st.cond.type && st.cond.type !== 'always');
+  return '<button class="cond-chip' + (active ? ' on' : '') + '" data-act="cond-toggle" data-path="' + path + '" title="设置这一步在什么条件下才执行">' + esc(active ? condLabel(st.cond) : '总是') + '</button>';
+}
+function condRowHTML(st, path){
+  const c = st.cond || {type:'always', arg:''};
+  const need = COND_ARG.indexOf(c.type) >= 0;
+  return '<div class="cond-row"><span class="cond-lbl">执行条件</span>' +
+    '<select class="sel" data-path="' + path + '" data-field="cond.type">' + COND_TYPES.map(function(tp){ return '<option value="' + tp[0] + '"' + (c.type === tp[0] ? ' selected' : '') + '>' + esc(tp[1]) + '</option>'; }).join('') + '</select>' +
+    (need ? '<input class="inp" data-path="' + path + '" data-field="cond.arg" placeholder="' + esc(COND_PH[c.type] || '') + '" value="' + esc(c.arg || '') + '">' : '') +
+    '<button class="btn btn-ghost" data-act="cond-clear" data-path="' + path + '">设为总是</button></div>';
+}
+
+function fieldsHTML(st, path){
+  const d = 'data-path="' + path + '"';
+  if(st.t === 'replace'){
+    return '<div class="frow">' +
+        '<input class="inp inp-mono" ' + d + ' data-field="find" placeholder="查找内容；勾选「用正则」后写正则，如：\\s+" value="' + esc(st.find) + '">' +
+        '<span class="arr">→</span>' +
+        '<input class="inp inp-mono" ' + d + ' data-field="repl" placeholder="替换为（留空＝删除）" value="' + esc(st.repl) + '">' +
+      '</div>' +
+      '<div class="frow">' +
+        '<label class="ck"><input type="checkbox" ' + d + ' data-field="rx"' + (st.rx ? ' checked' : '') + '> 用正则</label>' +
+        '<label class="ck"><input type="checkbox" ' + d + ' data-field="ci"' + (st.ci ? ' checked' : '') + '> 忽略大小写</label>' +
+        '<label class="ck"><input type="checkbox" ' + d + ' data-field="all"' + (st.all ? ' checked' : '') + '> 替换全部</label>' +
+        '<span class="tip">正则里 $1 表示第 1 个括号的内容</span>' +
+      '</div>';
+  }
+  if(st.t === 'extract'){
+    return '<div class="frow">' +
+        '<input class="inp inp-mono" ' + d + ' data-field="find" placeholder="正则，如：https?://\\S+ 或 [\\w.-]+@[\\w.-]+" value="' + esc(st.find) + '">' +
+      '</div>' +
+      '<div class="frow">' +
+        '<label class="ck">取第 <input type="number" class="inp num" min="0" max="9" ' + d + ' data-field="group" value="' + (st.group | 0) + '"> 个分组</label>' +
+        '<select class="sel" ' + d + ' data-field="mode"><option value="all"' + (st.mode === 'all' ? ' selected' : '') + '>提取全部匹配</option><option value="first"' + (st.mode === 'first' ? ' selected' : '') + '>只取第一个匹配</option></select>' +
+        '<select class="sel" ' + d + ' data-field="sep">' + SEPS.map(function(p){ return '<option value="' + p[0] + '"' + (st.sep === p[0] ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select>' +
+        '<label class="ck"><input type="checkbox" ' + d + ' data-field="dedupe"' + (st.dedupe ? ' checked' : '') + '> 去重</label>' +
+        '<span class="tip">0＝整个匹配</span>' +
+      '</div>';
+  }
+  if(st.t === 'lines'){
+    const need = LINE_OPS[st.op] && LINE_OPS[st.op][1];
+    return '<div class="frow">' +
+        '<select class="sel" ' + d + ' data-field="op">' + Object.keys(LINE_OPS).map(function(k){ return '<option value="' + k + '"' + (st.op === k ? ' selected' : '') + '>' + LINE_OPS[k][0] + '</option>'; }).join('') + '</select>' +
+        (need ? '<input class="inp" ' + d + ' data-field="arg" placeholder="' + esc(ARG_PH[st.op] || '') + '" value="' + esc(st.arg) + '">' : '') +
+        '<span class="tip">行＝按换行切开逐行处理，再拼回去</span>' +
+      '</div>';
+  }
+  if(st.t === 'preset'){
+    return '<div class="frow">' +
+        '<select class="sel" ' + d + ' data-field="op">' + Object.keys(PRESET_OPS).map(function(k){ return '<option value="' + k + '"' + (st.op === k ? ' selected' : '') + '>' + PRESET_OPS[k] + '</option>'; }).join('') + '</select>' +
+      '</div>';
+  }
+  if(st.t === 'template'){
+    return '<div class="frow">' +
+        '<textarea class="inp inp-mono tpl-area" rows="3" ' + d + ' data-field="tpl" placeholder="写模板，例如：共 {lines} 行（{date}）&#10;{text}">' + esc(st.tpl || '') + '</textarea>' +
+      '</div>' +
+      '<div class="frow ph-row"><span class="tip">点占位符插入：</span>' +
+        PLACEHOLDERS.map(function(p){ return '<button class="ph" data-act="ph" data-path="' + path + '" data-ph="' + esc(p[0]) + '" title="' + esc(p[1]) + '">' + esc(p[0]) + '</button>'; }).join('') +
+      '</div>';
+  }
+  if(st.t === 'table'){
+    const rows = st.rows || (st.rows = [{find:'', repl:''}]);
+    let h = '';
+    rows.forEach(function(r, ri){
+      h += '<div class="tbl-row">' +
+        '<input class="inp inp-mono" ' + d + ' data-row="' + ri + '" data-field="row.find" placeholder="查找（按字面）" value="' + esc(r.find) + '">' +
+        '<span class="arr">→</span>' +
+        '<input class="inp inp-mono" ' + d + ' data-row="' + ri + '" data-field="row.repl" placeholder="替换为（留空＝删除）" value="' + esc(r.repl) + '">' +
+        '<button class="ic ic-del" data-act="row-del" data-row="' + ri + '" data-path="' + path + '" title="删除这一行">✕</button>' +
+      '</div>';
+    });
+    h += '<div class="frow">' +
+        '<button class="btn btn-ghost" data-act="row-add" data-path="' + path + '">＋ 添加一行</button>' +
+        '<label class="ck"><input type="checkbox" ' + d + ' data-field="ci"' + (st.ci ? ' checked' : '') + '> 忽略大小写</label>' +
+        '<span class="tip">从上到下逐条替换（字面，不是正则）；查找留空的行自动跳过</span>' +
+      '</div>';
+    return h;
+  }
+  return '';
+}
+
+function addPickerHTML(attr, placeholder, noIf){
+  let h = '<select class="sel add-pick" ' + attr + ' title="选择后自动加入并展开参数"><option value="">' + esc(placeholder || '＋ 添加处理…') + '</option>';
+  PALETTE_GROUPS.forEach(function(g){
+    h += '<optgroup label="' + g.name + '">' + g.keys.map(function(k){ return '<option value="p:' + k + '">' + esc(PRESETS[k].name) + '</option>'; }).join('') + '</optgroup>';
+  });
+  h += '<optgroup label="自定义规则（自己写条件 / 正则）">' + TYPES.map(function(tp){ return '<option value="c:' + tp[0] + '">' + esc(tp[1]) + '</option>'; }).join('') + '</optgroup>';
+  h += '<optgroup label="P1 新增">' + P1_TYPES.map(function(tp){ return '<option value="c:' + tp[0] + '">' + esc(tp[1]) + '</option>'; }).join('') +
+    (noIf ? '' : '<option value="c:if">如果 / 否则（一层分支）</option>') + '</optgroup>';
+  return h + '</select>';
+}
+
+function ifFieldsHTML(st, path, traceEntry){
+  if(!st.cond) st.cond = {type:'contains', arg:''};
+  const cond = st.cond;
+  const need = COND_ARG.indexOf(cond.type) >= 0;
+  let h = '<div class="if-wrap">';
+  h += '<div class="frow"><span class="cond-lbl">如果</span>' +
+    '<select class="sel" data-path="' + path + '" data-field="cond.type">' + IF_COND_TYPES.map(function(tp){ return '<option value="' + tp[0] + '"' + (cond.type === tp[0] ? ' selected' : '') + '>' + esc(tp[1].replace('仅当 ', '')) + '</option>'; }).join('') + '</select>' +
+    (need ? '<input class="inp" data-path="' + path + '" data-field="cond.arg" placeholder="' + esc(COND_PH[cond.type] || '') + '" value="' + esc(cond.arg || '') + '">' : '') +
+    '</div>';
+  ['then','else'].forEach(function(br){
+    const arr = st[br] || [];
+    const chosen = traceEntry && (traceEntry.status === 'then' || traceEntry.status === 'else') ? traceEntry.status : null;
+    h += '<div class="branch ' + br + '">' +
+      '<div class="branch-h"><span class="b-tag">' + (br === 'then' ? '然后' : '否则') + '</span>' +
+      '<span class="b-sub">' + (br === 'then' ? '条件成立时执行' : '条件不成立时执行（可留空）') + '</span>' +
+      '<span class="sp"></span>' + addPickerHTML('data-addbranch="' + path + '.' + br + '"', '＋ 添加步骤…', true) + '</div>';
+    if(!arr.length) h += '<div class="b-empty">（这里还没有步骤）</div>';
+    arr.forEach(function(s, j){
+      const sp = path + '.' + br + '.' + j;
+      let subTr = null;
+      if(traceEntry && chosen){
+        if(br === chosen){
+          const arrTr = traceEntry[br + 'Tr'] || [];
+          subTr = arrTr[j] || null;
+        } else {
+          subTr = {status:'untaken'};
+        }
+      }
+      h += renderStepCard(s, sp, j, true, subTr);
+    });
+    h += '</div>';
+  });
+  h += '</div>';
+  return h;
+}
+
+function renderStepCard(st, path, idx, nested, traceEntry){
+  const list = parentList(path) || [];
+  const i = idx;
+  const isPreset = !!(st.key && PRESETS[st.key]);
+  let title;
+  if(isPreset){
+    title = '<span class="ri-title">' + esc(PRESETS[st.key].name) + '</span>' +
+      (!nested && PRESETS[st.key].desc ? '<span class="ri-desc">' + esc(PRESETS[st.key].desc) + '</span>' : '');
+  } else if(st.t === 'if'){
+    title = '<span class="ri-title">如果 / 否则</span>' + (nested ? '' : '<span class="ri-desc">一层分支</span>');
+  } else {
+    title = '<select class="sel sel-type" data-path="' + path + '" data-field="t" title="切换这一步的类型">' +
+      CUSTOM_TYPES.map(function(tp){ return '<option value="' + tp[0] + '"' + (st.t === tp[0] ? ' selected' : '') + '>' + esc(tp[1]) + '</option>'; }).join('') + '</select>';
+  }
+  let h = '<div class="' + (nested ? 'bstp' : 'recipe-item') + (st.on === false ? ' off' : '') + '">';
+  h += '<div class="' + (nested ? 'bstp-h' : 'ri-h') + '">' +
+    '<input type="checkbox" class="chk" data-path="' + path + '" data-field="on"' + (st.on === false ? '' : ' checked') + ' title="启用这一步">' +
+    '<span class="num">' + (i + 1) + '</span>' + title +
+    '<span class="sp"></span>' +
+    badgeHTML(path, traceEntry ? traceEntry.status : undefined) +
+    condChipHTML(st, path) +
+    '<button class="ic" data-act="up" data-path="' + path + '"' + (i === 0 ? ' disabled' : '') + ' title="上移">↑</button>' +
+    '<button class="ic" data-act="down" data-path="' + path + '"' + (i === list.length - 1 ? ' disabled' : '') + ' title="下移">↓</button>' +
+    '<button class="ic ic-del" data-act="del" data-path="' + path + '" title="移除这一步">✕</button>' +
+  '</div>';
+
+  let body = '';
+  if(st.t !== 'if' && S.openCond === path) body += condRowHTML(st, path);
+  if(st.t === 'if'){
+    body += '<div class="' + (nested ? 'bstp-b' : 'rule-b') + '">' + ifFieldsHTML(st, path, traceEntry) + '</div>';
+  } else if(isPreset){
+    const p = PRESETS[st.key];
+    if(p.argPh){
+      body += '<div class="' + (nested ? 'bstp-b' : 'rule-b') + '"><div class="frow">' +
+        '<input class="inp" data-path="' + path + '" data-field="arg" placeholder="' + esc(p.argPh) + '" value="' + esc(st.arg || '') + '">' +
+        '</div></div>';
+    }
+  } else {
+    body += '<div class="' + (nested ? 'bstp-b' : 'rule-b') + '">' + fieldsHTML(st, path) + '</div>';
+  }
+  h += body + '</div>';
+  return h;
+}
+
+function outputHTML(){
+  return '<div class="sec"><div class="sec-h">结果输出 <span class="sec-note">P1 新增「追加到原文末尾」：保留原文，结果另起一行接上</span></div>' +
+    '<div class="out-row">' +
+      '<label class="rd"><input type="radio" name="out-mode" value="paste" data-out' + (S.out === 'paste' ? ' checked' : '') + '> 直接替换选中的文字</label>' +
+      '<label class="rd"><input type="radio" name="out-mode" value="append" data-out' + (S.out === 'append' ? ' checked' : '') + '> 追加到选中文字末尾（保留原文）</label>' +
+      '<label class="rd"><input type="radio" name="out-mode" value="copy" data-out' + (S.out === 'copy' ? ' checked' : '') + '> 只写回剪贴板，不自动粘贴</label>' +
+      '<label class="rd"><input type="checkbox" data-keep' + (S.keep ? ' checked' : '') + '> 文字没变化时不改剪贴板</label>' +
+    '</div></div>' +
+    '<div class="preview">' +
+      '<div class="pv"><div class="pv-h"><span>原文</span><span id="cnt-src"></span></div><pre id="pv-src"></pre></div>' +
+      '<div class="pv"><div class="pv-h"><span>结果</span><span id="cnt-out"></span></div><pre id="pv-out"></pre></div>' +
+    '</div>' +
+    '<div class="err" id="err"></div>' +
+    '<div class="run-row">' +
+      '<button class="btn btn-primary" data-act="run">试运行 · 写入剪贴板（演示）</button>' +
+      '<span class="run-tip">演示不会真的改你的选区或剪贴板；步骤右侧徽标显示本次是否执行</span>' +
+    '</div>';
+}
+
+function panelHTML(){
+  const trace = lastRes ? lastRes.trace : [];
+  let h = '<div class="sec"><div class="sec-h">添加处理 <span class="sec-note">常用 4 个直接点；其余预设、自定义规则和 P1 新增（模板 / 对照表 / 如果否则）都在下拉里</span></div>';
+  h += '<div class="pick-row">';
+  QUICK_KEYS.forEach(function(key){
+    const on = S.recipe.some(function(x){ return x.key === key; });
+    h += '<button class="chip' + (on ? ' on' : '') + '" data-act="preset" data-key="' + key + '" title="' + esc(PRESETS[key].desc || '') + '">' + (on ? '✓ ' : '') + esc(PRESETS[key].name) + '</button>';
+  });
+  h += addPickerHTML('data-addpick', '＋ 添加处理…', false) + '</div></div>';
+
+  h += '<div class="sec"><div class="sec-h">我的配方 <span class="sec-note">从上到下执行；每步右侧可点「总是」设条件，点开可改参数，徽标显示本次执行情况</span></div>';
+  if(!S.recipe.length) h += '<div class="empty">配方还是空的：点上面的常用处理，或从「＋ 添加处理…」下拉里选一个</div>';
+  S.recipe.forEach(function(st, i){
+    h += renderStepCard(st, String(i), i, false, trace[i] || null);
+  });
+  h += '</div>';
+  h += outputHTML();
+  return h;
+}
+
+/* ================= 预览与状态更新 ================= */
+function countExec(list, trace){
+  let done = 0;
+  for(let i = 0; i < list.length; i++){
+    const e = trace[i];
+    if(e && (e.status === 'run' || e.status === 'then' || e.status === 'else')) done++;
+  }
+  return [done, list.length];
+}
+function updatePreview(res){
+  const src = el('#src').value;
+  const pvSrc = el('#pv-src');
+  if(!pvSrc) return;
+  pvSrc.textContent = src === '' ? '（原文为空）' : src;
+  el('#cnt-src').textContent = stat(src);
+  el('#pv-out').textContent = res.error ? '（请先修正下面的错误）' : (res.text === '' ? '（结果为空）' : res.text);
+  const c = countExec(S.recipe, res.trace || []);
+  el('#cnt-out').textContent = res.error ? '' : stat(res.text) + ' · 执行 ' + c[0] + '/' + c[1] + ' 步' + (res.text === src ? ' · 无变化' : '');
+  const er = el('#err');
+  er.style.display = res.error ? 'block' : 'none';
+  er.textContent = res.error || '';
+  el('#srcStat').textContent = stat(src);
+}
+function setBadge(path, status){
+  const nodes = document.querySelectorAll('[data-badge="' + path + '"]');
+  const info = badgeInfo(status);
+  for(let i = 0; i < nodes.length; i++){
+    nodes[i].className = 'st ' + info[1];
+    nodes[i].textContent = info[0];
+    nodes[i].title = info[2] || '';
+  }
+}
+function updateBadges(trace){
+  function walk(list, tr, base){
+    for(let i = 0; i < list.length; i++){
+      const st = list[i];
+      const path = base ? base + '.' + i : String(i);
+      const e = tr ? tr[i] : null;
+      setBadge(path, e ? e.status : undefined);
+      if(st.t === 'if'){
+        ['then','else'].forEach(function(br){
+          const arr = st[br] || [];
+          const chosen = e && (e.status === 'then' || e.status === 'else') ? e.status : null;
+          for(let j = 0; j < arr.length; j++){
+            const sub = path + '.' + br + '.' + j;
+            if(chosen && br === chosen){
+              const arrTr = e[br + 'Tr'] || [];
+              const subE = arrTr[j] || null;
+              setBadge(sub, subE ? subE.status : undefined);
+            } else if(chosen){
+              setBadge(sub, 'untaken');
+            } else {
+              setBadge(sub, undefined);
+            }
+          }
+        });
+      }
+    }
+  }
+  walk(S.recipe, trace || [], '');
+}
+
+function render(){
+  lastRes = runPipeline(el('#src').value, S.recipe);
+  el('#panel').innerHTML = panelHTML();
+  updatePreview(lastRes);
+}
+function refresh(){
+  lastRes = runPipeline(el('#src').value, S.recipe);
+  updateBadges(lastRes.trace);
+  updatePreview(lastRes);
+}
+
+/* ================= 交互 ================= */
+function makeAddedStep(v){
+  let st;
+  if(v.indexOf('p:') === 0) st = mkPreset(v.slice(2));
+  else st = Object.assign(newStep(v.slice(2)), {cond:null});
+  return st;
+}
+function insertPh(st, path, ph){
+  st.tpl = st.tpl || '';
+  let ta = null;
+  try { ta = document.querySelector('.tpl-area[data-path="' + path + '"]'); } catch(e){}
+  if(ta && typeof ta.selectionStart === 'number'){
+    const a = ta.selectionStart, b = ta.selectionEnd;
+    st.tpl = st.tpl.slice(0, a) + ph + st.tpl.slice(b);
+    ta.value = st.tpl;
+    const pos = a + ph.length;
+    try { ta.focus(); ta.setSelectionRange(pos, pos); } catch(e){}
+  } else {
+    st.tpl += ph;
+    if(ta) ta.value = st.tpl;
+  }
+  refresh();
+}
+
+function bindPanel(root){
+  root.addEventListener('input', function(e){
+    const t = e.target;
+    if(t.tagName === 'SELECT' || t.type === 'checkbox') return;
+    if(t.dataset.path === undefined || t.dataset.field === undefined) return;
+    const st = stepAt(t.dataset.path);
+    if(!st) return;
+    const f = t.dataset.field;
+    if(f === 'cond.arg'){
+      if(!st.cond) st.cond = {type:'contains', arg:''};
+      st.cond.arg = t.value;
+      refresh();
+      return;
+    }
+    if(f === 'row.find' || f === 'row.repl'){
+      const r = (st.rows || [])[+t.dataset.row];
+      if(r){ r[f.slice(4)] = t.value; refresh(); }
+      return;
+    }
+    if(f === 'tpl'){ st.tpl = t.value; refresh(); return; }
+    if(f === 'group'){ st.group = Math.max(0, Math.min(9, +t.value || 0)); refresh(); return; }
+    if(f === 'find' || f === 'repl' || f === 'arg'){ st[f] = t.value; refresh(); return; }
+  });
+
+  root.addEventListener('change', function(e){
+    const t = e.target;
+    if(t.dataset.out !== undefined){ S.out = t.value; return; }
+    if(t.dataset.keep !== undefined){ S.keep = t.checked; return; }
+    if(t.dataset.addpick !== undefined || t.dataset.addbranch !== undefined){
+      const v = t.value;
+      if(!v) return;
+      if(t.dataset.addpick !== undefined){
+        if(v.indexOf('p:') === 0 && S.recipe.some(function(x){ return x.key === v.slice(2); })) return;
+        S.recipe.push(makeAddedStep(v));
+      } else {
+        const parts = t.dataset.addbranch.split('.');
+        const parent = S.recipe[+parts[0]];
+        if(!parent) return;
+        const br = parts[1];
+        parent[br] = parent[br] || [];
+        parent[br].push(makeAddedStep(v));
+      }
+      S.openCond = '';
+      render();
+      return;
+    }
+    if(t.dataset.path === undefined || t.dataset.field === undefined) return;
+    const path = t.dataset.path;
+    const st = stepAt(path);
+    if(!st) return;
+    const f = t.dataset.field;
+    if(f === 'on'){
+      st.on = t.checked;
+      render();
+      return;
+    }
+    if(f === 't'){
+      const ns = newStep(t.value);
+      ns.on = st.on;
+      ns.cond = st.cond || null;
+      const list = parentList(path);
+      if(list) list[+String(path).split('.').pop()] = ns;
+      render();
+      return;
+    }
+    if(f === 'op'){
+      st.op = t.value;
+      if(st.t === 'lines' && (t.value === 'first' || t.value === 'last') && !st.arg) st.arg = '5';
+      render();
+      return;
+    }
+    if(f === 'cond.type'){
+      const v = t.value;
+      if(st.t === 'if'){
+        const old = st.cond || {};
+        let arg = old.arg || '';
+        if((v === 'longer' || v === 'linesOver') && !/^\d+$/.test(arg)) arg = '100';
+        if(COND_ARG.indexOf(v) < 0) arg = '';
+        st.cond = {type:v, arg:arg};
+      } else if(v === 'always'){
+        st.cond = null;
+        S.openCond = '';
+      } else {
+        const old = st.cond || {};
+        let arg = old.arg || '';
+        if((v === 'longer' || v === 'linesOver') && !/^\d+$/.test(arg)) arg = '100';
+        if(COND_ARG.indexOf(v) < 0) arg = '';
+        st.cond = {type:v, arg:arg};
+      }
+      render();
+      return;
+    }
+    if(f === 'rx' || f === 'all' || f === 'dedupe' || f === 'mode' || f === 'sep'){
+      st[f] = t.type === 'checkbox' ? t.checked : t.value;
+      refresh();
+      return;
+    }
+    if(f === 'ci'){
+      st.ci = t.checked;
+      refresh();
+      return;
+    }
+  });
+
+  root.addEventListener('click', function(e){
+    const b = e.target.closest('[data-act]');
+    if(!b) return;
+    const act = b.dataset.act;
+    const path = b.dataset.path || '';
+    if(act === 'run'){ doRun(); return; }
+    if(act === 'cond-toggle'){
+      S.openCond = (S.openCond === path ? '' : path);
+      render();
+      return;
+    }
+    if(act === 'cond-clear'){
+      const st = stepAt(path);
+      if(st && st.t !== 'if') st.cond = null;
+      S.openCond = '';
+      render();
+      return;
+    }
+    if(act === 'del'){
+      const list = parentList(path);
+      if(list) list.splice(+String(path).split('.').pop(), 1);
+      S.openCond = '';
+      render();
+      return;
+    }
+    if(act === 'up' || act === 'down'){
+      const list = parentList(path);
+      const i = +String(path).split('.').pop();
+      const j = act === 'up' ? i - 1 : i + 1;
+      if(list && j >= 0 && j < list.length){
+        const tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+        S.openCond = '';
+        render();
+      }
+      return;
+    }
+    if(act === 'row-add'){
+      const st = stepAt(path);
+      if(st){ if(!st.rows) st.rows = []; st.rows.push({find:'', repl:''}); render(); }
+      return;
+    }
+    if(act === 'row-del'){
+      const st = stepAt(path);
+      const r = +b.dataset.row;
+      if(st && st.rows){
+        st.rows.splice(r, 1);
+        if(!st.rows.length) st.rows.push({find:'', repl:''});
+        render();
+      }
+      return;
+    }
+    if(act === 'ph'){
+      const st = stepAt(path);
+      if(st) insertPh(st, path, b.dataset.ph);
+      return;
+    }
+    if(act === 'preset'){
+      const key = b.dataset.key;
+      const at = S.recipe.findIndex(function(x){ return x.key === key; });
+      if(at >= 0) S.recipe.splice(at, 1);
+      else S.recipe.push(mkPreset(key));
+      S.openCond = '';
+      render();
+      return;
+    }
+    if(act === 'scenario'){ loadScenario(+b.dataset.idx); return; }
+    if(act === 'sample'){ loadSample(+b.dataset.sample); return; }
+  });
+}
+
+/* ================= 试运行 / 剪贴板 ================= */
+async function copyText(txt){
+  try{
+    if(navigator.clipboard && window.isSecureContext){
+      await navigator.clipboard.writeText(txt);
+      return true;
+    }
+  }catch(e){}
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }catch(e){ return false; }
+}
+async function doRun(){
+  const res = lastRes || runPipeline(el('#src').value, S.recipe);
+  if(res.error){ toast('⚠ ' + res.error); return; }
+  const orig = el('#src').value;
+  const final = S.out === 'append' ? (res.text === '' ? orig : orig + '\n' + res.text) : res.text;
+  if(S.keep && final === orig){
+    toast('文字没有变化，按你的设置不改剪贴板');
+    return;
+  }
+  const ok = await copyText(final);
+  const msg = S.out === 'paste' ? '已写回剪贴板并替换选区（演示）'
+    : (S.out === 'append' ? '已写回剪贴板并追加到选区末尾（演示）' : '已写回剪贴板（演示）');
+  toast(ok ? msg + ' · ' + final.length + ' 字符' : '演示页无法访问剪贴板，真实面板会直接写入');
+}
+let toastTimer = null;
+function toast(msg){
+  const t = el('#toast');
+  if(!t) return;
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 2000);
+}
+
+/* ================= 初始化 ================= */
+function updateScenActive(){
+  const list = document.querySelectorAll('[data-scen]');
+  for(let i = 0; i < list.length; i++){
+    const on = (+list[i].dataset.scen) === S.scenario;
+    if(on) list[i].classList.add('on'); else list[i].classList.remove('on');
+  }
+}
+function updateSampleActive(){
+  const list = document.querySelectorAll('[data-sample]');
+  const cur = el('#src').value;
+  for(let i = 0; i < list.length; i++){
+    const on = SAMPLES[+list[i].dataset.sample][1] === cur;
+    if(on) list[i].classList.add('on'); else list[i].classList.remove('on');
+  }
+}
+function loadSample(i){
+  el('#src').value = SAMPLES[i][1];
+  updateSampleActive();
+  refresh();
+}
+function loadScenario(i){
+  const sc = SCENARIOS[i];
+  if(!sc) return;
+  S.scenario = i;
+  S.recipe = clone(sc.recipe);
+  S.out = sc.out || 'paste';
+  S.keep = true;
+  S.openCond = '';
+  el('#src').value = SAMPLES[sc.sample][1];
+  updateScenActive();
+  updateSampleActive();
+  render();
+}
+function init(){
+  const sampleBtns = el('#sampleBtns');
+  if(sampleBtns){
+    sampleBtns.innerHTML = SAMPLES.map(function(s, i){
+      return '<button class="btn btn-ghost" data-sample="' + i + '" data-act="sample">' + esc(s[0]) + '</button>';
+    }).join('');
+    sampleBtns.addEventListener('click', function(e){
+      const b = e.target.closest('[data-sample]');
+      if(b) loadSample(+b.dataset.sample);
+    });
+  }
+  const scenRow = el('#scenRow');
+  if(scenRow){
+    scenRow.innerHTML = SCENARIOS.map(function(sc, i){
+      return '<button class="scen" data-scen="' + i + '">' + esc(sc.name) + '<small>' + esc(sc.desc) + '</small></button>';
+    }).join('');
+    scenRow.addEventListener('click', function(e){
+      const b = e.target.closest('[data-scen]');
+      if(b) loadScenario(+b.dataset.scen);
+    });
+  }
+  bindPanel(el('#panel'));
+  el('#src').addEventListener('input', refresh);
+  loadScenario(0);
+}
+if(typeof document !== 'undefined') init();
+</script>
+</body>
+</html>
